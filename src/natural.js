@@ -77,7 +77,7 @@ export function finishCar(root,environment=tex.canopy){
 export function groundMaterial(l,original,geometry,road){
  const wild=['forest','autumn','night','dusk','blossom','farm'].includes(l.theme)
  const natural=wild||l.theme==='quarry'
- const mat=new T.MeshStandardMaterial({map:original,roughness:l.weather==='rain'?.43:.89})
+ const mat=new T.MeshStandardMaterial({map:original,roughness:l.weather==='rain'?.58:.89})
  if(!tex.loam)return mat
  const a=geometry.attributes.position,mask=new Float32Array(a.count),dense=l.theme==='forest'||l.mode==='dig'
  for(let i=0;i<a.count;i++){
@@ -100,6 +100,7 @@ export function groundMaterial(l,original,geometry,road){
     vec3 dirt=texture2D(dirtMap,tu).rgb;
     vec3 broad=texture2D(dirtMap,vec2(-tu.y,tu.x)*.38).rgb;
     vec3 green=texture2D(mossMap,tu*1.24).rgb;
+    vec3 fine=texture2D(dirtMap,tu*3.7+vec2(.13,.47)).rgb;
     float wet=smoothstep(.026,.096,broad.r)*.76+.18;
     float edge=smoothstep(3.34,4.27,verge+(dirt.r-.16)*1.4);
     float wetSpot=smoothstep(.025,.15,diffuseColor.b-diffuseColor.r);
@@ -108,10 +109,10 @@ export function groundMaterial(l,original,geometry,road){
     float mask=mix(1.,.0,edge);
     // Water first fills hollows and tyre paths. Drier patches keep their
     // rough normals, providing a broken reflection rather than a mirror.
-    float pools=mask*smoothstep(.086,.157,broad.r*.76+dirt.r*.24-.064*tire-.027*rain);
-    float filmWater=mask*max(wetSpot,(1.-pools)*(.6+.37*rain));
+    float pools=rain*mask*(1.-.48*tire)*smoothstep(.085,.19,broad.r*.74+dirt.r*.26);
+    float filmWater=mask*max(wetSpot*.92,rain*(.18+.64*pools+.12*wet));
     vec3 base=diffuseColor.rgb;
-    vec3 earth=dirt*vec3(1.48,1.41,1.28)*(.71+broad.r*1.88)*(.78+.48*base.r)*(1.-.16*tire);
+    vec3 earth=mix(dirt,fine,.24)*vec3(1.48,1.41,1.28)*(.71+broad.r*1.88)*(.78+.48*base.r)*(1.-.16*tire);
     vec3 moss=green*vec3(1.18,1.08,.97)*(.48+base.g*1.5);
     if(kind<.5) {
       diffuseColor.rgb=mix(earth,moss,edge);
@@ -119,7 +120,9 @@ export function groundMaterial(l,original,geometry,road){
       float leafShadow=smoothstep(.088,.196,broad.g+.21*dirt.r);
       diffuseColor.rgb*=mix(vec3(.52,.66,.78),vec3(1.12,1.1,1.),leafShadow);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.064,.076,.054),wetSpot*.68);
-      diffuseColor.rgb*=1.-filmWater*.32;
+      diffuseColor.rgb*=1.-filmWater*.34;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.065,.089,.081),pools*.38);
+      diffuseColor.rgb*=.89+.23*smoothstep(.065,.31,fine.g);
     }else if(kind<1.5){
       diffuseColor.rgb=mix(mix(earth*1.46,moss*1.28,edge),base,.26);
     }else if(kind<2.5)diffuseColor.rgb=mix(earth*1.76,base,.34);
@@ -127,11 +130,12 @@ export function groundMaterial(l,original,geometry,road){
     else diffuseColor.rgb=mix(base*(.71+dirt.r*1.44),moss*1.14,edge);
     `).replace('#include <roughnessmap_fragment>',`
     #include <roughnessmap_fragment>
-    if(kind<.5)roughnessFactor=mix(mix(.47+.2*wet-.1*tire,.91,edge),.083,smoothstep(.14,.78,filmWater));
+    if(kind<.5)roughnessFactor=mix(mix(.72+.11*wet-.09*tire,.94,edge),.12,smoothstep(.18,.79,filmWater));
     if(kind>2.5)roughnessFactor=mix(roughnessFactor,.21,mask*rain);
     `).replace('#include <normal_fragment_maps>',`
     #include <normal_fragment_maps>
     vec2 slope=vec2(dFdx(speck),dFdy(speck));
+    slope+=vec2(dFdx(fine.g),dFdy(fine.g))*.42;
     float k=(kind<2.5?2.36:.58)*(1.-wetSpot*.84);
     if(kind<.5){
       k*=1.-.74*filmWater;
@@ -218,7 +222,7 @@ function flower(rand){
 export function woodland(group,l,r,rand,colliders,occluders){
  if(!tex.loam)return
  const forest=l.theme==='forest'||l.mode==='dig',green=!['quarry','snow'].includes(l.theme)
- const poses=Array.from({length:9},()=>[]),o=new T.Object3D()
+ const poses=Array.from({length:10},()=>[]),o=new T.Object3D()
  const add=(k,x,z,scale,ys=scale,zs=scale,yaw=rand()*6.28,off=0,tilt=0)=>{
     o.position.set(x,r.height(x,z)+off,z);o.rotation.set(0,yaw,tilt);o.scale.set(scale,ys,zs);o.updateMatrix()
     poses[k].push(o.matrix.clone())
@@ -248,6 +252,12 @@ export function woodland(group,l,r,rand,colliders,occluders){
      if(l.mode==='dig'&&Math.hypot(x-l.points[0][0],z-l.points[0][1])<5.45||r.nearest(x,z)<3.94)continue
      let a=.28+rand()*1.14
      add(5,x,z,a,.14+rand()*.61,a*1.25,rand()*6.28,-.079)
+   }
+   for(let i=0;i<1700;i++){
+     const [x,z]=way((i%2?1:-1)*(3.9+rand()*6.4),rand()*1.6-.8)
+     if(abs(x)>32||abs(z)>32||r.nearest(x,z)<3.67||l.mode==='dig'&&Math.hypot(x-l.points[0][0],z-l.points[0][1])<5.5)continue
+     const size=.052+rand()*.16
+     add(7,x,z,size,.018+rand()*.026,size*(.7+rand()*.9),rand()*6.28,.012)
    }
    const dome=new T.Mesh(new T.SphereGeometry(111,64,36),new T.MeshBasicMaterial({side:T.BackSide,map:tex.canopy,fog:false,color:0xece4cc,depthWrite:false}))
    dome.position.y=1.8;dome.rotation.y=.72;dome.renderOrder=-9;group.add(dome)
@@ -283,7 +293,7 @@ export function woodland(group,l,r,rand,colliders,occluders){
    m.castShadow=cast;m.receiveShadow=true
    transforms.forEach((matrix,i)=>{
      m.setMatrixAt(i,matrix)
-     let a=.74+rand()*.38;m.setColorAt(i,new T.Color(a,a,a))
+     let a=.74+rand()*.38;m.setColorAt(i,k===7?new T.Color([0x987354,0x68513b,0xa08a59,0x576045][i%4]):new T.Color(a,a,a))
      if(k===4)occluders.push({o:{x:matrix.elements[12],y:matrix.elements[13],z:matrix.elements[14],scale:1.43},i,mesh:m,matrix,big:false})
    })
    group.add(m)
@@ -293,6 +303,7 @@ export function woodland(group,l,r,rand,colliders,occluders){
     scatter(4,treeGeo(rand),new T.MeshStandardMaterial({map:bark,bumpMap:bark,bumpScale:.156,roughness:.9,side:T.DoubleSide,color:0xddd4ba}),true)
     scatter(5,new T.SphereGeometry(1,13,10),new T.MeshStandardMaterial({map:tex.moss,bumpMap:tex.moss,bumpScale:.051,color:0xbeda75,roughness:.94}),true)
  }
+ if(forest)scatter(7,new T.DodecahedronGeometry(1,0),new T.MeshStandardMaterial({roughness:1,flatShading:true}),false)
  if(green)for(let n=0;n<4;n++){
    scatter(n,n<3?leaves(rand,n):flower(rand),new T.MeshStandardMaterial({vertexColors:true,roughness:.66,side:T.DoubleSide}),n!==2)
  }

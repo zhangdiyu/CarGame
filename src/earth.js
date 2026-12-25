@@ -51,6 +51,12 @@ export function sandMaterial(tint=0xf0e4d2,wind=false){
          diffuseColor.rgb*=1.+.066*grains*(1.-smoothstep(9.,27.,length(vViewPosition)));
 
        `:''}
+     `).replace('#include <roughnessmap_fragment>',`
+       #include <roughnessmap_fragment>
+       ${wind?'roughnessFactor=mix(roughnessFactor,.78,strength*.6);':''}
+     `).replace('#include <normal_fragment_maps>',`
+       #include <normal_fragment_maps>
+       ${wind?'normal=normalize(normal+mat3(viewMatrix)*vec3(-.18*cos(phase)*strength,0.,.047*cos(phase)*strength));':''}
      `)
    }
  }
