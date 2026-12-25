@@ -1,3 +1,4 @@
+import {tuning} from './tuning.js'
 import {V,abs,hypot,min,max,clamp,PI,cos,sin,mix} from './terrain.js'
 const dead=x=>Math.sign(x)*clamp((abs(x)-.13)/.87)
 export const wrap=x=>Math.atan2(sin(x),cos(x))
@@ -32,7 +33,7 @@ export class Controls{
    if(dir&&(dir!==this.dir||this.repeat<=0)){step=dir;this.repeat=dir!==this.dir?.41:.18}
    if(!step)step=t('ArrowUp','KeyW')?'up':t('ArrowDown','KeyS')?'down':t('ArrowLeft','KeyA')?'left':t('ArrowRight','KeyD')?'right':''
    this.dir=dir
-   const k={lx,ly,rx,ry,x,y,right,up,step,rt:pad?.buttons[7]?.value||0,lt:pad?.buttons[6]?.value||0,brake:b(1)||h('ShiftLeft','ShiftRight'),ok:t('Enter','Space')||p(0),do:h('Space','Enter')||b(0),
+   const k={race:t('KeyK')||p(7),patrol:t('KeyU')||p(6),lx,ly,rx,ry,x,y,right,up,step,rt:pad?.buttons[7]?.value||0,lt:pad?.buttons[6]?.value||0,brake:b(1)||h('ShiftLeft','ShiftRight'),ok:t('Enter','Space')||p(0),do:h('Space','Enter')||b(0),
    back:t('Escape')||p(1),pause:t('Escape','KeyP')||p(9),view:t('KeyC')||p(5),
    help:t('KeyH')||p(8),horn:t('KeyX')||p(2),mode:t('KeyY')||p(3),swap:t('Tab')||p(2),overview:t('KeyO'),daylight:t('Digit4','Numpad4'),scenic:t('Digit1')?1:t('Digit2')?2:t('Digit3')?3:0,pit:t('KeyN')||p(11),
    lights:t('KeyF')||p(4),reset:t('KeyR')||p(10),garage:t('KeyG'),assist:t('KeyT')||p(11),mute:t('KeyM'),free:t('KeyV'),
@@ -53,7 +54,7 @@ export class Controls{
 }
 export function spawnState(level,spec){
  const [[x,z],[x1,z1]]=level.points,yaw=Math.atan2(x1-x,z-z1)
- return {x,z,y:0,yaw,camYaw:yaw,speed:0,steer:0,gas:0,lights:true,real:!!spec.prototype,shark:spec.id==='shark',siren:false,action:0,time:0,blade:0,tilt:0,swing:0,boom:level.mode==='pit'?.9:.46,stick:.65,curl:level.mode==='pit'?.68:.32,type:spec.type,machine:isMachine(spec.type),weather:level.weather,sandbox:level.mode==='pit',work:spec.type==='digger'&&['dig','pit'].includes(level.mode),surface:'road',slip:0,pitch:0,roll:0,load:0,sway:0,heave:0,horn:0,braking:0,boost:0,assistDelay:0,bump:0,auto:0,armState:null}
+ return {x,z,y:0,tune:tuning(spec.id),race:level.mode==='race',patrol:level.mode==='patrol',yaw,camYaw:yaw,speed:0,steer:0,gas:0,lights:true,real:!!spec.prototype,shark:spec.id==='shark',siren:false,action:0,time:0,blade:0,tilt:0,swing:0,boom:level.mode==='pit'?.9:.46,stick:.65,curl:level.mode==='pit'?.68:.32,type:spec.type,machine:isMachine(spec.type),weather:level.weather,sandbox:level.mode==='pit',work:spec.type==='digger'&&['dig','pit'].includes(level.mode),surface:'road',slip:0,pitch:0,roll:0,load:0,sway:0,heave:0,horn:0,braking:0,boost:0,assistDelay:0,bump:0,auto:0,armState:null}
 }
 export function assistAngle(s,target){
  const a=Math.atan2(target[0]-s.x,s.z-target[1])
@@ -85,12 +86,14 @@ export function move(s,k,world,dt,target,assist,event){
    if(target.slow)gas*=clamp((dist(s,target)-target.slow)*.47,0,1)
  }
  if(s.auto||k.brake||s.work&&assist)gas=0
- const maxSpeed=(s.machine?5.1:s.type==='fire'?8.0:9.4)*(assist?.57:1)*(s.boost>0?1.38:1)
+ const tune=s.tune||{speed:1,accel:1,grip:1,boost:1}
+ const maxSpeed=tune.speed*(s.patrol?16:s.machine?5.1:s.type==='fire'?8.0:9.4)*(assist&&!s.patrol?.57:1)*(s.boost>0?1+.38*tune.boost:1)
  let mudFactor=(floor==='sand'?.69:mud?(s.machine?.8:.46):grass?.69:gravel?.86:floor==='snow'?.68:floor==='puddle'?.76:1)
  let mass=1+(s.resistance||0)*1.3+(s.type==='post'?.244:.165)*s.load,grade=(world.height(s.x+sin(s.yaw)*.75,s.z-cos(s.yaw)*.75)-world.height(s.x,s.z))/.75
  let desired=gas*maxSpeed*mudFactor*(gas<0?.57:1)/Math.sqrt(mass)*clamp(1-grade*Math.sign(gas)*1.34,.55,1.24)
  let engine=(gas*old<0?14:gas===0?9.4:9.1)
  if(s.machine)engine*=.82
+ else if(gas*old>=0&&gas)engine*=tune.accel
  if(trackMode){
    s.speed=(s.trackL+s.trackR)*.5/(1+(s.resistance||0)*.6+.53*max(0,grade))
    gas=s.speed/1.48
@@ -99,7 +102,7 @@ export function move(s,k,world,dt,target,assist,event){
  if(!trackMode)s.speed=toward(old,desired,dt*(k.brake||s.auto?24:engine*(.28+.72*grip)/mass))
  if(s.boost>0)s.boost-=dt
  s.steer=mix(s.steer,s.auto?0:turn,1-Math.exp(-dt*11))
- let rot=s.steer*(s.machine?1.66:1.98)*(.69+.31*grip)*(s.speed<-.25&&!s.machine?-1:1)*(1-.16*abs(s.speed)/10)/Math.sqrt(mass)
+ let rot=s.steer*tune.grip*(s.machine?1.66:1.98)*(.69+.31*grip)*(s.speed<-.25&&!s.machine?-1:1)*(1-.16*abs(s.speed)/10)/Math.sqrt(mass)
  if(trackMode){rot=(s.trackL-s.trackR)/1.52;s.steer=rot/1.96}
  s.yaw+=rot*dt
  let lateral=(1-grip)*s.speed*(-rot*.48)+(s.weather==='wind'?sin(s.time*1.34)*abs(s.speed)*.17:0)

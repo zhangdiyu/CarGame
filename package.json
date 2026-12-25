@@ -1,12 +1,12 @@
 {
   "name": "pinecone-bay",
   "private": true,
-  "version": "2.3.0",
+  "version": "2.4.0",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
     "thumbnails": "node render-thumbs.mjs",
-    "test": "node tests.mjs && node test-earth.mjs && node test-rig.mjs && node test-flow.mjs"
+    "test": "node tests.mjs && node test-earth.mjs && node test-rig.mjs && node test-flow.mjs && node test-racing.mjs && node test-dispatch.mjs"
   },
   "dependencies": {
     "three": "0.160.1"

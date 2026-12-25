@@ -86,10 +86,11 @@ export function finishCar(root,environment=tex.canopy,desert=false){
    const mixed=!!m.userData.mixedFinish
    m.customProgramCacheKey=()=>['coachwork3',machine,mixed].join('-')
    m.onBeforeCompile=shader=>{
-     shader.vertexShader='varying vec3 panelPoint;varying vec3 panelNormal;'+
+     const fields='varying vec3 panelPoint;'+(machine?'varying vec3 panelNormal;':'')
+     shader.vertexShader=fields+
        (mixed?'attribute vec2 finish; varying vec2 panelFinish;':'')+'\n'+
-       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\npanelPoint=position;panelNormal=normal;'+(mixed?'panelFinish=finish;':''))
-     shader.fragmentShader=`varying vec3 panelPoint;varying vec3 panelNormal;
+       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\npanelPoint=position;'+(machine?'panelNormal=normal;':'')+(mixed?'panelFinish=finish;':''))
+     shader.fragmentShader=fields+`
        ${mixed?'varying vec2 panelFinish;':''}
        float paintNoise(vec3 q){
          q=fract(q*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);

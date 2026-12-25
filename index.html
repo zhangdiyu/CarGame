@@ -6,12 +6,22 @@
   <header id="logo"><div id="badge"></div><div><strong>松果湾</strong><strong>PINECONE BAY</strong></div></header>
   <nav id="types"></nav>
   <div class="rail" id="switch"><button id="prev" aria-label="上一辆"></button><div><div id="vehicleName"></div><div id="dots"></div></div><button id="next" aria-label="下一辆"></button></div>
+  <div id="medModes" hidden>
+    <div id="vehicleTune" class="ratings" title="车辆参数，以 100 为基准"></div>
+    <button id="cup" title="救护车杯 · K"></button>
+    <button id="tour" title="中山医院巡游 · U"></button>
+  </div>
   <button id="yard" data-act="pit"></button>
   <div id="destination"><button id="choose"></button><button id="roam"></button></div>
   <div id="startbox"><button class="action" id="start"></button></div>
 </div>
 <div id="tools"></div>
 <div id="hud" hidden>
+ <div id="medHud" hidden>
+   <canvas id="streetMap" width="450" height="450" aria-label="位置与导航"></canvas>
+   <div id="dispatch"></div><div id="medFlash"></div>
+   <div id="fuel"><span id="fuelText"></span><div><i id="fuelFill"></i></div></div>
+ </div>
  <div id="joysticks" hidden></div><div id="job"></div><div id="pin"></div>
  <div id="extra"></div><div id="tip"></div><div id="ops"></div>
 </div>

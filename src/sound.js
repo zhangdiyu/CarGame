@@ -71,13 +71,13 @@ export class ToySounds{
    if(this.last&&t-this.last<.025)return
    this.last=t
    const ctl=(id,f,v,d=.05)=>{let [freq,gain]=this.channels[id];freq.setTargetAtTime(f,t,d);gain.setTargetAtTime(v,t,d)}
-   let v=Math.min(1,Math.abs(s.speed)/8),heavy=s.machine, hz=(heavy?39:54)+(heavy?73:107)*v+Math.abs(s.gas)*9
+   let v=Math.min(1,Math.abs(s.speed)/(s.race?29:s.patrol?16:8)),heavy=s.machine, hz=(heavy?39:54)+(heavy?73:107)*v+Math.abs(s.gas)*9
    ctl('motor',hz+2*Math.sin(24*t),(.029+.066*v)*(1+.16*Math.sin(51*t)))
    ctl('whirr',hz*2.01,.017+.018*v)
-   ctl('tread',heavy?565:s.surface==='street'?460:1250,v*(heavy?.132:.044)*(.72+.28*Math.sin(120*t)))
+   ctl('tread',s.drifting?1950:heavy?565:s.surface==='street'?460:1250,v*(s.drifting?.146:heavy?.132:.044)*(.72+.28*Math.sin(120*t)))
    ctl('sand',930+1400*(s.falling||0),.14*(s.falling||0)+.095*(s.resistance||0),.08)
    ctl('gear',251+20*Math.cos(t*20),s.hydraulic?.048:0)
-   ctl('wind',s.weather==='wind'?460:860,(s.weather==='wind'?.09:.016)+v*.039)
+   ctl('wind',s.weather==='wind'?460:860,(s.weather==='wind'?.09:s.race&&s.boost>0?.13:.016)+v*(s.race?.074:.039))
    ctl('rain',3350,s.weather==='rain'?.043:0)
    ctl('water',2600+133*Math.sin(t*28),s.type==='fire'&&s.action?.126:0)
    let [a,b]=types[s.type]||[420,510]

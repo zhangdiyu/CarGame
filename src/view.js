@@ -209,7 +209,7 @@ export class View{
  weather(s,dt,mission){
    let {x,y,z,yaw,time:t}=s,cl=this.level.theme,wet=this.level.weather==='rain',snow=cl==='snow',wind=cl==='autumn',flower=cl==='blossom',night=cl==='night'
    const m=this.motes
-   m.count=s.sandbox?0:wet?435:snow?496:wind||flower?138:80
+   m.count=s.sandbox||s.race||s.patrol?0:wet?435:snow?496:wind||flower?138:80
    m.material.color.set(wet?0xcde9ff:snow?0xffffff:wind?0xff9932:flower?0xffbadc:night?0xffe150:0xfff8bc)
    m.material.opacity=wet?.217:snow?.88:wind||flower?.83:night?.88:.55
    for(let i=0;i<m.count;i++){
@@ -268,8 +268,8 @@ export class View{
    this.level=l;this.world=w;this.scene.add(w.group)
    let night=l.theme==='night',rain=l.weather==='rain',dusk=l.theme==='dusk'
    this.home=l.mode==='home';this.snap=true;this.bits=[];this.orbit=null;this.aerial=false;this.setScenic(1)
-   this.scene.background=l.mode==='pit'?null:w.background||null
-   this.camera.far=l.mode==='pit'?1580:248;this.camera.updateProjectionMatrix()
+   this.scene.background=['pit','race','patrol'].includes(l.mode)?null:w.background||null
+   this.camera.far=l.mode==='pit'?1580:l.mode==='race'?450:l.mode==='patrol'?550:248;this.camera.updateProjectionMatrix()
    this.post.m.uniforms.range.value=this.camera.far
    this.post.m.uniforms.forest.value=l.theme==='forest'||l.mode==='dig'?1:0
    this.sun.color.set(night?0xa4c9ff:rain?0xcfe4ff:dusk?0xffb366:0xffefd2)
@@ -283,6 +283,12 @@ export class View{
     this.sun.color.set(rain?0xfff3db:0xffe2ae);this.sun.intensity=rain?2.3:3.05
     this.hemi.intensity=rain?1.21:1.04;this.hemi.groundColor.set(0xb4af99);this.rim.position.set(8,8,12);this.rim.intensity=.42;this.scene.fog.density=rain?.017:.014;this.rim.color.setHex(0xe4f1ff)
    }else {this.rim.position.set(5,8,-14);this.rim.color.setHex(0xffefcb)}
+   if(l.mode==='patrol'||l.mode==='race'){
+     this.scene.fog.density=l.mode==='race'?.007:.004
+     this.sun.intensity=3.4;this.sun.color.setHex(0xffedd2)
+     this.hemi.color.setHex(0xc3e2ff);this.hemi.groundColor.setHex(0xc1aea2)
+     this.hemi.intensity=1.4;this.rim.intensity=.23
+   }
    this.post.m.uniforms.desert.value=w.daylight?1:0
    this.post.m.uniforms.luma.value=1
    if(w.daylight)this.setDaylight(this.sunIndex||0)
@@ -327,7 +333,8 @@ export class View{
      target.set(-.25*min(2,aspect),isDig?1.24:.868,0)
      fov=31
    }else{
-     s.camYaw+=wrap(s.yaw-s.camYaw)*(this.snap?1:1-Math.exp(-dt*(s.machine?5:4.42)))
+     const travelYaw=s.race?s.yaw-.8*s.slide:s.yaw
+     s.camYaw+=wrap(travelYaw-s.camYaw)*(this.snap?1:1-Math.exp(-dt*(s.race?8.9:s.machine?5:4.42)))
      let a=s.camYaw+(working?-.69:0),speed=abs(s.speed)
      let offset=high?9.6:working?9:far?11.1:s.machine?8.24:s.real?8.3+speed*.12:7.45+speed*.113
      let lift=high?15.7:working?7.86:far?8.1:s.machine?4.79:s.type==='post'?3.68+speed*.065:3.44+speed*.063
@@ -340,7 +347,16 @@ export class View{
      A.set(s.x-sin(a)*offset,s.y+lift,s.z+cos(a)*offset)
      cam.position.lerp(A,this.snap?1:1-Math.exp(-dt*9.3))
    }
-   if(!home&&!s.machine&&view===0){
+   if(s.race||s.patrol){
+     const a=s.camYaw,boost=s.race?clamp(s.boost*3):0
+     const d=(high?5.6:far?13:s.race?10.4:8.6)*max(1,1.11/aspect)
+     const h=high?22:far?8.5:s.race?4.85:4.02
+     const look=high?4:far?7:s.race?5.9:3.9
+     target.set(s.x+sin(a)*look,s.y+(high?0:1.25),s.z-cos(a)*look)
+     cam.position.set(s.x-sin(a)*d,s.y+h,s.z+cos(a)*d)
+     this.lensBoost=mix(this.snap?0:this.lensBoost||0,boost,1-Math.exp(-dt*8))
+     fov=(high?50:far?49:s.race?47:44)+this.lensBoost*6.5
+   }else if(!home&&!s.machine&&view===0){
      // A low telephoto tracking shot, retaining the road above the vehicle.
      const rear=s.camYaw-.17,range=(s.type==='post'?9.95:10.16)*max(1,1.25/aspect)
      const eye=this.world.height
@@ -364,6 +380,12 @@ export class View{
      target.set(s.x+sin(q)*1.45,s.y+1.25,s.z-cos(q)*1.45)
      cam.position.copy(target).add(A.set(-sin(a)*7.6,3.1,cos(a)*7.6))
      fov=40;this.snap=true
+   }
+   if(s.patrol&&this.orbit){
+     const {yaw,pitch,r}=this.orbit
+     target.set(s.x,s.y+1.32,s.z)
+     cam.position.set(s.x-sin(yaw)*r*cos(pitch),target.y+r*sin(pitch),s.z+cos(yaw)*r*cos(pitch))
+     fov=46
    }
    if(s.sandbox&&(!far||!isDig||this.orbit)){
      const arm=s.yaw+(working?s.swing:0)
@@ -396,17 +418,19 @@ export class View{
    if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
    this.post.m.uniforms.pixelAngle.value=.00412*Math.tan(fov*PI/360)
    this.focus.lerp(target,this.snap||home?1:1-Math.exp(-dt*12))
+   this.world.clearCamera?.(cam.position,this.focus,s)
    cam.lookAt(this.focus);cam.updateMatrixWorld();this.snap=false
    this.post.m.uniforms.focus.value=!home&&isDig&&far?3.6:cam.position.distanceTo(F.set(s.x,s.y+1,s.z))
    if(s.sandbox)this.sun.position.set(s.x,s.y,s.z).addScaledVector(this.world.daylight.sun,43)
+   else if(s.patrol)this.sun.position.set(s.x-60,s.y+100,s.z+40)
    else if(this.level.theme==='forest'||this.level.mode==='dig')this.sun.position.set(s.x-3.5,s.y+8.2,s.z-19)
    else this.sun.position.set(s.x-12,s.y+(this.level.theme==='dusk'?12:20),s.z+8)
    this.sun.target.position.set(s.x,s.y,s.z)
    // Keep high shadow resolution at the tool edge. The aerial preset
    // centres a wider shadow map over the reeds, roofs and courtyard instead.
-   const shadow=this.sun.shadow.camera,extent=this.aerial?81:19
+   const shadow=this.sun.shadow.camera,extent=this.aerial?81:s.patrol?37:s.race?32:19
    if(shadow.right!==extent){
-     Object.assign(shadow,{left:-extent,right:extent,bottom:-extent,top:extent,far:this.aerial?360:85})
+     Object.assign(shadow,{left:-extent,right:extent,bottom:-extent,top:extent,far:this.aerial?360:s.patrol?210:85})
      shadow.updateProjectionMatrix()
    }
    if(this.aerial){

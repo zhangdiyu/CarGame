@@ -188,3 +188,86 @@ body.earthwork #tip{opacity:.9}
  #ops{bottom:3vh}
  #ops button.special,#ops button.special.swap{font-size:12px}
 }
+
+/* Ambulance garage and event selection */
+#medModes{position:absolute;right:var(--edge);top:50%;transform:translateY(-50%);display:grid;gap:7px;width:clamp(161px,16.4vw,286px);font-size:clamp(13px,1.18vw,20px)}
+#medModes button,#vehicleTune,#fuel,#dispatch,#streetMap{border-radius:6px;border:1px solid #ffffff28;background:var(--panel);color:white}
+#medModes button{min-height:3.12em;padding:0 .9em;justify-content:flex-start;font-weight:650;gap:.7em}
+#medModes button:hover{background:#22303a}
+#medModes .key{margin-left:auto;font-size:.8em}
+#medModes #cup{background:#f4b643;color:#151c21}
+.ratings{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;font-size:12px;line-height:1.6;font-variant-numeric:tabular-nums}
+.ratings span{min-width:4.7em;white-space:nowrap}
+.ratings b{float:right}
+.ratings i{display:block;width:100%;height:3px;background:linear-gradient(to right,#f7b743 var(--score),#82888c57 var(--score))}
+#vehicleTune{padding:.92em 1.15em 1.15em;grid-template-columns:repeat(2,1fr);gap:.84em 1.2em;font-size:clamp(11px,1vw,18px)}
+#dialog.cup{width:min(720px,94vw);padding:clamp(18px,3vw,32px)}
+#dialog.cup h2 small{font-size:.52em;opacity:.64;font-weight:500}
+.entryTop,.raceClass,.circuits{display:flex;gap:12px;align-items:center}
+.entryTop{justify-content:space-between;margin:14px 0 22px;flex-wrap:wrap}
+.entryTop .ratings{width:66%;min-width:280px;gap:14px}
+.entryTop i{background:linear-gradient(to right,#227a74 var(--score),#bdc3c3 var(--score))}
+.circuits button,.raceClass button{background:#fafaf7;color:#334345;border-radius:6px;flex:1;min-width:0}
+.circuits button{text-align:left;justify-content:flex-start;padding:1.25em .95em;gap:.92em;font-size:clamp(14px,1.5vw,18px)}
+.circuits svg{width:43%;height:auto;color:#687577}
+.circuits span,.podium{display:grid;gap:6px}
+.circuits small,.circuits i{font-size:.73em;font-style:normal;opacity:.83}
+.circuits button.chosen{background:#182a32;color:white}
+.circuits button.chosen svg{color:#57cfce}
+#dialog.cup .chosen{box-shadow:0 0 0 3px #e9a934}
+.raceClass{margin:18px 0;gap:8px}
+.raceClass button{padding:.8em .2em;font-size:clamp(12px,1.14vw,17px)}
+.raceClass button:last-child{flex:1.5}
+.raceClass .active{color:#fff;background:#246b6c}
+.driveGuide{margin:10px 0 0;color:#445453;font-size:clamp(12px,1.15vw,16px);line-height:1.9}
+#dialog.results{width:min(560px,94vw)}
+.podium{text-align:center;font-variant-numeric:tabular-nums}
+.podium h2,.podium p{margin:0}
+.podium small,.podium p{font-size:14px}
+.standings{margin:16px 0;display:grid;gap:3px}
+.standings>div{display:grid;grid-template-columns:2.6em auto max-content;align-items:center;background:#f7f7f5;border-radius:3px;font-size:14px;padding:.43em 1.24em;font-variant-numeric:tabular-nums}
+.standings .mine{background:#ffcf76}
+.standings strong{font-weight:600}
+.results .menus{grid-template-columns:repeat(3,1fr);gap:7px}
+.results .menus button{padding:.84em .2em;justify-content:center;gap:.35em;font-size:clamp(12px,1.3vw,17px)}
+#medFlash{position:absolute;top:25%;left:50%;transform:translate(-50%,-50%);color:#ffcb66;font:bold italic clamp(46px,8vw,122px) system-ui;text-shadow:0 4px 20px #0c1b23aa,0 2px #1e232b}
+#streetMap{position:absolute;right:var(--edge);top:calc(5vh + clamp(45px,5vw,86px));width:clamp(145px,16vw,255px);height:auto;border-radius:8px;background:#101d27ba;backdrop-filter:blur(5px)}
+#streetMap.expanded{width:min(65vh,87vw);top:49%;right:50%;transform:translate(50%,-50%);background:#15232cef}
+#dispatch,#fuel{position:absolute;left:var(--edge);font-size:clamp(12px,1.09vw,19px);line-height:1.45;padding:.75em 1.12em;display:grid;gap:.47em;font-variant-numeric:tabular-nums}
+#dispatch{top:calc(4.7vh + 3.65em)}
+#dispatch small{font-size:.9em;color:#8ee8df}
+#fuel{bottom:calc(4.6vh + 3.6em);width:clamp(160px,15vw,260px);font-weight:700}
+#fuel div{height:.45em;background:#ffffff29;overflow:hidden;border-radius:2px}
+#fuelFill{display:block;height:100%;background:#5bdedd}
+#fuel.charged{color:#ffcb61}
+#fuel.charged i{background:#ffcb61}
+body.racing #dispatch,body.patrolling #fuel{display:none}
+@media(max-width:1000px){
+ #medModes{width:147px}#vehicleTune{font-size:10px}
+ #medModes button{font-size:12px}#streetMap{width:min(22vw,30vh)}
+ .patrolling #tip,.racing #tip{bottom:15vh}
+}
+@media(max-aspect-ratio:1/1){
+ #medModes{display:flex;top:22.3%;left:auto;transform:none;width:auto;gap:5px}
+ #medModes button{min-height:37px;padding:0 .7em;font-size:12px;gap:5px}
+ #medModes .key{display:none}
+ #vehicleTune{display:none}
+ #streetMap{width:30vw;top:calc(11vh + 4em)}
+ #dispatch{top:calc(10.6vh + 3.7em);font-size:11px;max-width:59vw}
+ #fuel{bottom:calc(10.5vh + 4em)}
+ .racing #tip,.patrolling #tip{bottom:22vh}
+ .racing #toast,.patrolling #toast{bottom:28vh;font-size:11px}
+ .entryTop .ratings{width:100%;min-width:0;gap:9px;font-size:11px}
+ .circuits button{flex-direction:column;text-align:center;padding:.75em}
+ .circuits svg{width:75%}
+}
+@media(max-height:470px) and (min-aspect-ratio:1/1){
+ #vehicleTune{display:none}#medModes{top:46%;width:133px}
+ #streetMap{width:25vh;top:21vh}
+ #fuel{bottom:17vh;padding:.45em 1em}
+ #dispatch{top:20vh;padding:.45em 1em}
+ .racing #tip,.patrolling #tip{bottom:5vh;font-size:10px}
+ .circuits button{padding:.36em;font-size:12px}.circuits svg{height:68px}
+ .entryTop,.raceClass{margin:8px 0}
+}
+.patrolling #streetMap{pointer-events:auto;cursor:zoom-in}.patrolling #streetMap.expanded{cursor:crosshair;background:#e4e9e4;border:2px solid #fff;box-shadow:0 12px 50px #08101966}
