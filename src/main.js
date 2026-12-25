@@ -199,7 +199,7 @@ function startSpecial(racing){
      audio.play(hit?'bump':'pickup')
      setToast(txt,hit?.84:2.3)
    },data.call)
-   setToast(pad()?'A 接单 · Y 换单 · LB 警笛':'1–4 看街景 · 空格接单 · F 警笛 · O 地图',4)
+   setToast(pad()?'右杆环视 · A 接单 · Y 换单 · LB 警笛':'1–4 看街景 · 空格接单 · F 警笛 · O 地图',4)
  }
  view.scene.add(mission.root)
  view.pose(s,0);tools();paintHud();input.clear()
@@ -215,6 +215,7 @@ function swapTool(){
  cam=0;tools();paintHud();setToast(names[type]+' · '+car().name)
 }
 function reset(){
+ view.look=null
  if(s.race||s.patrol){
    mission.reset();view.orbit=null;view.snap=true;view.pose(s,0)
    if(!mission.countdown)setToast('已回到车道',1.2)
@@ -292,7 +293,7 @@ function medHud(){
    const text=m.waypoint?'导航　'+m.stop[0]+' · '+Math.ceil(m.route.metres)+' m':m.active?(m.stage+1)+' / '+c.stops.length+'　'+m.stop[0]+' · '+Math.ceil(m.route.metres)+' m':c.name
    const sub=m.expanded?(!m.active||m.waypoint?'点击地图设置导航目的地':'任务进行中 · 按 O 收起'):m.waypoint?'在目标附近停车结束导航':!m.active?c.brief:m.range<7?(abs(s.speed)<.85?m.stop[2]+'中 '+Math.floor(m.waiting/1.3*100)+'%':'停车交接'):c.limit?(remaining>=0?'限时奖励还剩 '+remaining+' 秒':'超时 · 继续送达'):'沿绿色箭头行驶'
    html('dispatch',spot?'<strong>街景 '+spot.n+' / 4</strong><small>拖动环视 · 滚轮缩放</small>':'<strong>'+text+'</strong><small>'+sub+'</small>')
-   html('tip',spot?'1–4 切换街景　滚轮缩放　C 返回':m.active?(m.range<7?'停车保持 1.3 秒':keyname('LB','F')+(s.siren?'警笛已开 · 车辆让行':'警笛让行')):keyname('A','空格')+'接单　'+keyname('Y','Y')+'换单')
+   html('tip',spot?(pad()?'右杆环视　RB 返回':'1–4 切换街景　滚轮缩放　C 返回'):m.active?(m.range<7?'停车保持 1.3 秒':keyname('LB','F')+(s.siren?'警笛已开 · 车辆让行':'警笛让行')):keyname('A','空格')+'接单　'+keyname('Y','Y')+'换单')
    const sights=btn('streetView',spot?'下一处':'街景','查看医院街景 · 1–4','special swap')
    html('ops',spot?sights+btn('camera','回到车上','返回跟车镜头 · C','special'):
      btn('lights',icon('light'),'切换警笛 · F')+btn('overview',icon('map'),'切换地图 · O')+
@@ -312,7 +313,7 @@ function paintHud(){
    html('extra',action+' <em>'+Math.round(Math.abs(s.speed)*3.6)+' km/h</em>')
    html('tip',dig?(s.auto?'液压臂作业中':s.work?(mission.got?'A / D 回转 · 空格卸沙':'空格试挖 · 方向键行走'):'WASD 行驶 · Y 作业'):'WASD 行驶 · I K 升降 · J L 偏转')
    if(view.aerial)html('tip','1 泉景　2 沙脊　3 月泉阁　4 日照　O 返回')
-   else if(pad())html('tip',dig?(s.work?'双杆操作 · Y 行驶':'左杆转向 · Y 作业'):'右杆调节铲刀')
+   else if(pad())html('tip',dig?(s.work?'双杆操作 · Y 行驶':'右杆环视 · Y 作业'):'右杆调节铲刀')
    $('tip').hidden=false;$('pin').hidden=true;hudOps();return
  }
  let l=mission.level,t=mission.target,p=mission.goal()
@@ -331,7 +332,8 @@ function paintHud(){
  let v=view.project(p[0],w.height(...p)+(l.mode==='dig'?1.92:2.36),p[1])
  let d=dist(s,p)
  let off=abs(v.x)>.85||v.z>1||v.y<-.78
- let angle=wrap(Math.atan2(p[0]-s.x,s.z-p[1])-(s.type==='digger'&&cam===1?s.yaw+s.swing+.21:s.camYaw))
+ const eye=view.camera.position,focus=view.focus
+ let angle=wrap(Math.atan2(p[0]-s.x,s.z-p[1])-Math.atan2(focus.x-eye.x,eye.z-focus.z))
  let x=off?.5+Math.sign(angle)*.395:clamp(.5+v.x*.5,.085,.915),y=off?.48:clamp(.5-v.y*.5,.19,.71)
  pin.style.transform='translate3d('+Math.round(x*innerWidth)+'px,'+Math.round(y*innerHeight)+'px,0) translate(-50%,-100%)'
  html('pin',icon(off?(angle<0?'left':'right'):l.type==='fire'?'drop':l.type==='digger'?'shovel':'flag',18)+Math.ceil(d)+' m')
@@ -355,18 +357,20 @@ function overview(){
    return
  }
  if(!s?.sandbox)return
- view.aerial=!view.aerial;view.snap=true;view.orbit=null
+ view.aerial=!view.aerial;view.snap=true;view.orbit=null;view.look=null
  setToast(view.aerial?'月牙泉 · 拖动环视，滚轮缩放':'已返回车辆',1.8)
 }
 function changeView(){
  if(view.aerial){overview();return}
  const rig=s.type==='digger'
- cam=s.patrol&&view.orbit?0:mod(cam+1,rig?4:3);view.orbit=null;view.snap=true
+ if(!view.look)cam=s.patrol&&view.orbit?0:mod(cam+1,rig?4:3)
+ view.look=null;view.orbit=null;view.snap=true
  setToast((rig?['作业全景','驾驶室视角','俯视镜头','侧面近景']:['跟车镜头','远景镜头','俯视镜头'])[cam],1.21)
 }
 function toggleWork(){
  if(s.type!=='digger'||s.auto)return
- s.work=!s.work;s.flow=null;s.leftX=s.leftY=s.rightX=s.rightY=0;s.trackL=s.trackR=0;view.snap=true;tools();setToast(s.work?(pad()?'双摇杆作业 · A 辅助挖装':'双杆作业 · 空格辅助挖装'):(pad()?'行驶模式 · 左摇杆开车':'行驶模式 · WASD 开车'))
+ view.look=null
+ s.work=!s.work;s.flow=null;s.leftX=s.leftY=s.rightX=s.rightY=0;s.trackL=s.trackR=0;view.snap=true;tools();setToast(s.work?(pad()?'双摇杆作业 · A 辅助挖装':'双杆作业 · 空格辅助挖装'):(pad()?'左杆开车 · 右杆环视':'行驶模式 · WASD 开车'))
 }
 function siren(){if(s.machine||s.type==='post'){s.lights=!s.lights;setToast(s.lights?'警灯开':'警灯关',1)}
  else {if(s.siren){s.siren=false;s.lights=false}else if(!s.lights){s.lights=true}else s.siren=true
@@ -397,7 +401,7 @@ function driveSpecial(k,dt){
      if(abs(s.speed)>.16||m.active)setToast('空闲时停车可看街景',1.5)
      else{
        if(m.expanded)overview()
-       view.orbit=streetView(k.scenic||4);view.snap=true;cam=0
+       view.look=null;view.orbit=streetView(k.scenic||4);view.snap=true;cam=0
        setToast(view.orbit.spot.name+' · 拖动环视 · C 返回',2.6)
      }
    }
@@ -423,14 +427,22 @@ function drive(k,dt){
  if(s.sandbox&&k.daylight)cycleDaylight()
  if(s.sandbox&&k.overview){overview();return}
  if(s.sandbox&&k.scenic){
-   view.aerial=true;view.orbit=null;view.setScenic(k.scenic)
+   view.aerial=true;view.orbit=null;view.look=null;view.setScenic(k.scenic)
    setToast(['','月牙泉全景','鸣沙山 · 沙脊','月泉阁 · 隔水远望'][k.scenic],1.8);return
  }
  if(s.sandbox&&k.swap){view.aerial=false;swapTool();return}
- if(s.work?k.workCam:k.view)changeView()
+ const switchCam=s.work?k.workCam:k.view
+ if(switchCam)changeView()
  if(k.reset)reset()
+ if(s.type==='digger'&&(k.mode||k.swap&&!s.sandbox&&!k.horn))toggleWork()
+ if(!switchCam&&!k.reset&&!mission.expanded&&(view.aerial||!s.work&&s.type!=='dozer')){
+   view.turnCamera(s,k.rx,k.ry,dt)
+ }
  if(s.race||s.patrol){driveSpecial(k,dt);return}
- if(k.mode||k.swap&&!s.sandbox&&!k.horn)toggleWork()
+ if(view.aerial){
+   // The stick operates the overlook, not the boom or blade. Retain keyboard input.
+   k.rx=k.ry=0;k.bX=k.twist;k.bY=-k.lift
+ }
  if(!s.sandbox&&(s.work?k.workAssist:k.assist))assist()
  if(k.horn)horn()
  if((s.work?k.workLight:k.lights))siren()
@@ -515,8 +527,8 @@ function drawPanel(){
  else if(panel==='win'){
    content=`<div class="hero"><div class="medal">${[0,1,2].map(i=>'<span style="color:'+(i<stars?'#ffbc22':'#ded8bf')+'">'+icon('star',52)+'</span>').join('')}</div><h2>${['送到啦！','巡逻完成！','花儿开啦！','大力士！','装满啦！','快递到啦！','小鸭到家啦！','道路畅通！','火灭啦！','星光点亮啦！','装车高手！','邮件送到啦！'][index]}</h2><p class="subtle">${mission.coins.length?'收集松果 '+mission.found+' / 3　':''}已完成 ${Object.keys(data.stars).length} / ${levels.length} 关</p></div><div class="menus">${buttons}</div>`
  }else{
-  let rows=[['救护车杯 / 上海巡游','RT / LT','K / U'],['漂移 / 氮气','B + 转向 / A','Shift + 转向 / 空格'],['接单 / 换单或取消','A / Y','空格 / Y'],['巡游地图 / 警笛','X / LB','O / F'],['鸣沙山 / 场内换车','R3 / X','N / Tab'],['前进 / 倒车','RT / LT','W / S'],['转向','左摇杆','A / D'],['刹车','B','Shift'],['鸣笛 / 找彩蛋','X','X'],['换镜头','RB','C'],['警笛和警灯','LB','F'],['喷水 / 升降铲刀','A','空格'],['调铲刀高度和角度','右摇杆','I K / J L'],['挖机行驶 / 作业','Y','Y'],['自动挖沙 / 卸沙','A','空格'],['回转 / 斗杆','左杆','A D / W S'],['动臂 / 铲斗','右杆','I K / J L'],['左履带前 / 后','LT / LB','Q / Z'],['右履带前 / 后','RT / RB','E / C'],['归位 / 暂停','L3 / Start','R / Esc'],['小手辅助','R3','T']]
-  content=title('操作指南')+`<p class="subtle">在车库按 K 参加救护车杯，按 U 巡游上海中山医院。巡游中按空格接单，按 F 开警笛，沿箭头到达目标后停车 1.3 秒。按 T 切换转向辅助。空闲停车后按 1–4 依次查看急诊大门、门诊主楼、医学院路天桥和枫林路连廊。巡游中可按 O 展开地图，再点击任意街道导航。鼠标拖动环视，C 回到跟车镜头。按 N 进鸣沙山，Tab 换车，O 航拍月牙泉，按 1 / 2 / 3 看泉景、沙脊或月泉阁，按 4 切换午后、晴昼和日落。鼠标拖动环视，滚轮缩放。车库用 ↑ ↓ 换车种，← → 换车型，Y 选关，X 自由玩，手柄 B 或键盘 G 看图鉴。救护车按 R 或 L3 切换系列。拖动车身可旋转。<br>${pad()?'手柄已连接':'连上手柄后按任意键唤醒'}。驾驶时也能直接推左摇杆前进。</p><div class="guide">${rows.map(([a,b,c])=>`<div><span>${a}</span><strong>${b} <small>${c}</small></strong></div>`).join('')}</div><p class="subtle">小手辅助会帮忙跟路和停在喷水点。挖机 ISO 作业时，左杆上推伸斗杆，右杆下拉抬臂、向左收斗。方向键联动履带，按 R3 或 V 进入驾驶室，再按切换俯视、侧面和全景。按 A 或空格辅助挖沙，再按一次卸车。<br>收集 3 颗松果拿满星。自由玩没有自动转向和结算，想玩多久都行。</p><div class="ctrl">${buttons}</div>`
+  let rows=[['救护车杯 / 上海巡游','RT / LT','K / U'],['漂移 / 氮气','B + 转向 / A','Shift + 转向 / 空格'],['接单 / 换单或取消','A / Y','空格 / Y'],['巡游地图 / 警笛','X / LB','O / F'],['鸣沙山 / 场内换车','R3 / X','N / Tab'],['前进 / 倒车','RT / LT','W / S'],['转向','左摇杆','A / D'],['刹车','B','Shift'],['鸣笛 / 找彩蛋','X','X'],['驾驶环视 / 回正','右摇杆 / RB','C 回正'],['换镜头','RB','C'],['警笛和警灯','LB','F'],['喷水 / 升降铲刀','A','空格'],['调铲刀高度和角度','右摇杆','I K / J L'],['挖机行驶 / 作业','Y','Y'],['自动挖沙 / 卸沙','A','空格'],['回转 / 斗杆','左杆','A D / W S'],['动臂 / 铲斗','右杆','I K / J L'],['左履带前 / 后','LT / LB','Q / Z'],['右履带前 / 后','RT / RB','E / C'],['归位 / 暂停','L3 / Start','R / Esc'],['小手辅助','R3','T']]
+  content=title('操作指南')+`<p class="subtle">在车库按 K 参加救护车杯，按 U 巡游上海中山医院。巡游中按空格接单，按 F 开警笛，沿箭头到达目标后停车 1.3 秒。按 T 切换转向辅助。空闲停车后按 1–4 依次查看急诊大门、门诊主楼、医学院路天桥和枫林路连廊。巡游中可按 O 展开地图，再点击任意街道导航。鼠标拖动环视，C 回到跟车镜头。按 N 进鸣沙山，Tab 换车，O 航拍月牙泉，按 1 / 2 / 3 看泉景、沙脊或月泉阁，按 4 切换午后、晴昼和日落。鼠标拖动环视，滚轮缩放。车库用 ↑ ↓ 换车种，← → 换车型，Y 选关，X 自由玩，手柄 B 或键盘 G 看图鉴。救护车按 R 或 L3 切换系列。拖动车身可旋转。<br>${pad()?'手柄已连接':'连上手柄后按任意键唤醒'}。驾驶时左摇杆开车，右摇杆左右环视、上下俯仰。停车松杆保留视角，行驶中松杆自动回正。推土机和挖机作业时右杆控制工具，航拍时控制镜头。</p><div class="guide">${rows.map(([a,b,c])=>`<div><span>${a}</span><strong>${b} <small>${c}</small></strong></div>`).join('')}</div><p class="subtle">小手辅助会帮忙跟路和停在喷水点。挖机 ISO 作业时，左杆上推伸斗杆，右杆下拉抬臂、向左收斗。方向键联动履带，按 R3 或 V 进入驾驶室，再按切换俯视、侧面和全景。按 A 或空格辅助挖沙，再按一次卸车。<br>收集 3 颗松果拿满星。自由玩没有自动转向和结算，想玩多久都行。</p><div class="ctrl">${buttons}</div>`
  }
  html('dialog',content)
  if(panel==='scenes'||panel==='album')dialog.querySelector('.chosen')?.scrollIntoView({block:'nearest'})
@@ -600,6 +612,19 @@ function dispatch(act){
    }catch{setToast('请用浏览器的全屏按钮')}
  }
 }
+function manualOrbit(){
+ if(view.orbit)return view.orbit
+ const a=s.patrol?{yaw:s.camYaw,pitch:.31,r:9}:{yaw:s.camYaw-(s.work?.83:.4),pitch:s.work?.53:.38,r:8.9}
+ if(view.look){
+   // Continue from the stick view when a mouse drag or zoom takes over.
+   const eye=view.camera.position,p=s.patrol?s:view.focus
+   const x=eye.x-p.x,y=eye.y-(s.patrol?s.y+1.32:p.y),z=eye.z-p.z
+   a.yaw=Math.atan2(-x,z);a.pitch=clamp(Math.atan2(y,hypot(x,z)),s.patrol?.04:-.08,1.46)
+   a.r=hypot(x,y,z)/(s.patrol?1:max(1,1.22/view.camera.aspect))
+   view.look=null
+ }
+ return view.orbit=a
+}
 function init(){
  html('badge',icon('shovel',24));html('prev',icon('left',28));html('next',icon('right',28))
  $('choose').title='选择场景 · Y';$('roam').title='自由玩 · X / V'
@@ -613,8 +638,7 @@ function init(){
        drag={pit:true,scenic:true,x:e.clientX,y:e.clientY};e.target.setPointerCapture(e.pointerId)
        return
      }
-     const a=view.orbit??(s.patrol?{yaw:s.camYaw,pitch:.31,r:9}:{yaw:s.camYaw-(s.work?.83:.4),pitch:s.work?.53:.38,r:8.9})
-     view.orbit=a;drag={pit:true,x:e.clientX,y:e.clientY};e.target.setPointerCapture(e.pointerId)
+     manualOrbit();drag={pit:true,x:e.clientX,y:e.clientY};e.target.setPointerCapture(e.pointerId)
    }
    if(e.target===$('world')&&mode==='home'&&!panel){
      drag={x:e.clientX,t:performance.now()};e.target.setPointerCapture(e.pointerId);spin=0
@@ -646,7 +670,7 @@ function init(){
      q.r=clamp(q.r*Math.exp(e.deltaY*.0011),21,370)
      return
    }
-   const a=view.orbit??=(s.patrol?{yaw:s.camYaw,pitch:.31,r:9}:{yaw:s.camYaw-(s.work?.83:.4),pitch:s.work?.53:.38,r:8.9})
+   const a=manualOrbit()
    a.r=clamp(a.r*Math.exp(e.deltaY*.001),a.spot?18:s.patrol?4:2.4,a.spot?84:s.patrol?26:92)
  },{passive:true})
  for(let name of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(name,()=>{drag=null;wantsAction=false})

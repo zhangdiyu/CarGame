@@ -39,6 +39,10 @@ class TestRenderer{
 }
 Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:()=>null,setItem:noop}})
 Object.assign(globalThis,{window,document,innerWidth:1512,innerHeight:842,devicePixelRatio:2,requestAnimationFrame:f=>raf=f,TestRenderer})
+const pad={index:0,connected:true,mapping:'standard',axes:[0,0,0,0],
+ buttons:Array.from({length:17},()=>({pressed:false,value:0}))}
+let connected=false
+Object.defineProperty(globalThis,'navigator',{configurable:true,value:{getGamepads:()=>connected?[pad]:[]}})
 const root=process.cwd()
 const bundle=await build({
  stdin:{contents:text('src/main.js')+'\nexport {car,run,dispatch,model,view,w,s,mission,mode,panel,cam,cursor,levels,albumList,index,garage,vehicles};',resolveDir:root+'/src'},
@@ -62,6 +66,16 @@ try{
  const key=(code,t)=>window.dispatchEvent(Object.assign(new Event(t,{cancelable:true}),{code,repeat:false}))
  const tap=code=>{key(code,'keydown');key(code,'keyup');draw()}
  const hold=(code,n)=>{key(code,'keydown');draw(n);key(code,'keyup');draw()}
+ const stick=(x,y,n=12)=>{
+   connected=true
+   pad.axes[2]=x;pad.axes[3]=y;draw(n)
+   pad.axes[2]=pad.axes[3]=0;draw()
+ }
+ const press=i=>{
+   pad.buttons[i]={pressed:true,value:1};draw()
+   pad.buttons[i]={pressed:false,value:0};draw()
+ }
+ const direction=()=>g.view.camera.getWorldDirection(g.view.focus.clone())
  const contains=(id,t)=>assert.ok(elements.get(id).innerHTML.includes(t),id+' missing '+t)
  draw();assert.equal(g.mode,'home');contains('vehicleName','F-550')
  tap('KeyR');contains('vehicleName','全顺')
@@ -92,7 +106,17 @@ try{
  assert(Math.max(Math.abs(projected.x),Math.abs(projected.y))<1)
  console.log('PASS operator view. Bucket projection',projected.x.toFixed(2),projected.y.toFixed(2))
  for(let i=2;i<=4;i++){tap('KeyV');assert.equal(g.cam,i%4)}
+ const curl=g.s.joints.curl
+ stick(.8,-.6)
+ assert(g.s.joints.curl!==curl&&!g.view.look)
  hold('KeyI',20);hold('KeyL',25);tap('KeyY');assert(!g.s.work)
+ tap('KeyC');assert.equal(g.cam,1)
+ const cabinDirection=direction()
+ stick(-.9,-.5)
+ assert(direction().distanceTo(cabinDirection)>.25)
+ assert(eye.getWorldPosition(eye.position.clone()).distanceTo(g.view.camera.position)<1e-5)
+ press(5);assert.equal(g.cam,1);assert(!g.view.look)
+ tap('KeyC');tap('KeyC');tap('KeyC');assert.equal(g.cam,0)
  hold('KeyW',40);tap('KeyR');assert.equal(g.s.work,true);assert(!g.s.auto)
  tap('Space');draw(132);assert(g.mission.got)
  tap('Space');draw(132);assert.equal(g.mission.progress,1)
@@ -122,6 +146,19 @@ try{
  assert.equal(g.index,0)
  assert.equal(g.s.type,'med')
  console.log('PASS rain, loaded courier, last stage wraps to first')
+ const startEye=g.view.camera.position.clone(),heading=g.s.yaw,forward=direction()
+ stick(.11,-.09)
+ assert(!g.view.look&&g.view.camera.position.distanceTo(startEye)<1e-5)
+ stick(1,0,24)
+ const right=direction()
+ assert(right.x*(-forward.z)+right.z*forward.x>.65)
+ assert.equal(g.s.yaw,heading);assert.equal(g.s.speed,0)
+ draw(60);assert(direction().distanceTo(right)<.08)
+ stick(0,1,15);assert(direction().y<right.y-.15)
+ press(5);assert.equal(g.cam,0);assert(g.view.camera.position.distanceTo(startEye)<1e-5)
+ stick(-1,0);hold('KeyW',140)
+ assert(g.s.speed>0&&!g.view.look)
+ console.log('PASS right stick dead zone, yaw, pitch, stationary hold, RB and moving recenter')
  tap('KeyG');tap('KeyN');draw(3)
  assert(g.s.sandbox&&g.s.work)
  assert(g.w.background.isTexture)
@@ -144,6 +181,9 @@ try{
  }
  assert.equal(g.w.field,ground)
  console.log('PASS all three scenic presets, camera clearance, zoom and field continuity')
+ const aerialYaw=g.view.overlook.yaw
+ stick(.7,.5)
+ assert(g.view.overlook.yaw>aerialYaw&&!g.s.rightX&&!g.s.rightY)
  const lighting=g.w.daylight,firstTexture=g.w.background,initialCamera=g.view.camera.position.clone()
  assert(lighting.casters.children.length>=7)
  assert.equal(g.view.gl.atlasPasses,1)
@@ -193,6 +233,8 @@ try{
  tap('KeyN')
  assert.equal(g.w.daylight.index,1)
  assert.equal(g.s.type,'dozer')
+ stick(.8,.6)
+ assert(g.s.blade>0&&g.s.tilt>0&&!g.view.look)
  assert(Math.abs(after-g.w.field.sample(51,9.4))<.01)
  tap('Escape');g.dispatch('again');draw(2)
  assert.equal(g.w.field.sample(51,9.4),ground.sample(51,9.4,ground.start))
@@ -207,6 +249,12 @@ try{
  assert.equal(new Set(g.mission.states.map(r=>r.spec.id)).size,6)
  const roster=g.mission.states,carID=g.car().id
  contains('job','海风环湾')
+ const gridView=direction()
+ stick(-1,0)
+ assert(direction().distanceTo(gridView)>.35)
+ stick(0,1,56);draw(15)
+ assert(Math.abs(g.view.project(g.s.x,g.s.y+1.1,g.s.z).y)<.65)
+ press(5);assert(direction().distanceTo(gridView)<1e-5)
  tap('Escape');assert.equal(g.panel,'pause')
  const countdown=g.mission.countdown
  draw(6);assert.equal(g.mission.countdown,countdown)
@@ -233,11 +281,22 @@ try{
  tap('KeyU');assert(g.s.patrol&&g.mode==='play')
  assert.equal(g.mission.flow.cars.length,22)
  contains('job','中山医院');contains('dispatch','街头接诊')
- const homePosition=[g.s.x,g.s.z]
+ const homePosition=[g.s.x,g.s.z],streetHeading=direction()
+ stick(.8,0,16)
+ assert(direction().distanceTo(streetHeading)>.3)
+ window.dispatchEvent(Object.assign(new Event('wheel'),{deltaY:-100}))
+ const orbitYaw=g.view.orbit.yaw
+ stick(-.8,0)
+ assert(g.view.orbit.yaw<orbitYaw)
+ press(5);assert(!g.view.look&&!g.view.orbit&&g.cam===0)
  for(let i=1;i<=4;i++){
    tap('Digit'+i)
    const {spot,r}=g.view.orbit
    assert.equal(spot.n,i)
+   const beforeLook=direction()
+   stick(.8,-.7)
+   assert(direction().y>beforeLook.y&&direction().distanceTo(beforeLook)>.16)
+   assert.equal(g.view.orbit.spot,spot);assert.equal(g.view.orbit.r,r)
    contains('job',spot.name)
    assert.equal(g.view.camera.position.x,spot.x)
    assert.equal(g.view.camera.near,1.3)
@@ -255,6 +314,7 @@ try{
  assert.equal(g.view.orbit.spot.n,2)
  console.log('PASS four hospital street views, zoom, return and unchanged dispatch position')
  tap('KeyO');assert(g.mission.expanded&&!g.view.orbit)
+ stick(1,-1);assert(!g.view.look)
  tap('KeyO');assert(!g.mission.expanded)
  tap('Space');assert(g.mission.active)
  tap('Digit1');assert(!g.view.orbit)

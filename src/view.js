@@ -165,7 +165,7 @@ export class View{
   this.post.m.uniforms.depthMap.value=this.target.depthTexture
   this.target.texture.colorSpace=hdr?T.LinearSRGBColorSpace:T.SRGBColorSpace
   this.post.m.uniforms.src.value=this.target.texture
-  this.scale=1;this.samples=0;this.slow=0;this.focus=V();this.zoom=0;this.light=false;this.resize()
+  this.scale=1;this.samples=0;this.slow=0;this.focus=V();this.follow=V();this.zoom=0;this.light=false;this.resize()
   this.effects()
  }
  size(){return min(devicePixelRatio||1,this.light?1:1.85,Math.sqrt((this.light?1310000:3280000*this.scale*this.scale)/innerWidth/innerHeight))}
@@ -309,6 +309,7 @@ export class View{
    if(this.model&&this.modelDay===day)day.bind(this.model.root,true)
  }
  setModel(model){
+   this.look=null;this.orbit=null
    if(this.model)dispose(this.model.root)
    this.modelDay=this.world?.daylight
    finishCar(model.root,this.world?.background||tex.canopy,!!this.modelDay)
@@ -322,6 +323,39 @@ export class View{
    this.contact.visible=!s.sandbox
    this.contact.scale.z=s.type==='med'&&s.real?1.16:1
    this.contact.position.set(s.x,s.y+.032,s.z);this.contact.rotation.order='YXZ';this.contact.rotation.set(s.pitch*.88,-s.yaw,s.roll*.85)
+ }
+ // Stick offsets follow the car. Mouse or scenic views already have their own angles.
+ turnCamera(s,rx,ry,dt){
+   const manual=this.aerial?this.overlook:this.orbit
+   if(rx||ry){
+     const q=manual??(this.look??={yaw:0,pitch:0})
+     q.yaw=wrap(q.yaw+rx*dt*2.8)
+     q.pitch+=ry*dt*(q.spot?-1.55:1.55)
+     if(this.aerial)q.pitch=clamp(q.pitch,-.09,1.53)
+     else if(q.spot)q.pitch=clamp(q.pitch,-1.35,1.45)
+     else if(manual)q.pitch=clamp(q.pitch,s.patrol?.04:-.08,1.46)
+     else q.hold=.55
+   }else if(this.look&&!manual){
+     const q=this.look
+     q.hold-=dt
+     if(q.hold>0||abs(s.speed)<.35)return
+     const decay=Math.exp(-dt*5.6)
+     q.yaw*=decay;q.pitch*=decay
+     if(abs(q.yaw)+abs(q.pitch)<.001)this.look=null
+   }
+ }
+ // Rotate the eye and its forward aim together, keeping the vehicle in frame.
+ orbitVehicle(s,target){
+   const eye=this.camera.position,q=this.look
+   const pivot=F.set(s.x,s.y+1.1,s.z)
+   eye.sub(pivot)
+   const base=Math.atan2(eye.y,hypot(eye.x,eye.z))
+   q.pitch=clamp(q.pitch,.035-base,1.46-base)
+   const yaw=Math.atan2(eye.x,eye.z)-q.yaw
+   eye.setFromSphericalCoords(eye.length(),PI/2-base-q.pitch,yaw).add(pivot)
+   // Reduce the race and patrol cameras' long forward aim near overhead.
+   const ahead=min(1,cos(base+q.pitch)/max(.001,cos(base)))
+   target.sub(pivot).applyAxisAngle(this.camera.up,-q.yaw).multiplyScalar(ahead).add(pivot)
  }
  draw(s,dt,mission,view=0){
    let {camera:cam,scene,gl}=this,home=this.home,t=s.time
@@ -345,7 +379,8 @@ export class View{
      target.y+=high?.11:working?.95:s.type==='post'?1.29:1.12
      if(working){target.x+=cos(s.camYaw)*.64;target.z+=sin(s.camYaw)*.64}
      A.set(s.x-sin(a)*offset,s.y+lift,s.z+cos(a)*offset)
-     cam.position.lerp(A,this.snap?1:1-Math.exp(-dt*9.3))
+     // Smooth the base pose before applying the stick offset each frame.
+     cam.position.copy(this.follow.lerp(A,this.snap?1:1-Math.exp(-dt*9.3)))
    }
    if(s.race||s.patrol){
      const a=s.camYaw,boost=s.race?clamp(s.boost*3):0
@@ -359,19 +394,15 @@ export class View{
    }else if(!home&&!s.machine&&view===0){
      // A low telephoto tracking shot, retaining the road above the vehicle.
      const rear=s.camYaw-.17,range=(s.type==='post'?9.95:10.16)*max(1,1.25/aspect)
-     const eye=this.world.height
      A.set(s.x-sin(rear)*range,s.y+3.29+abs(s.speed)*.037,s.z+cos(rear)*range)
      target.y=s.y+(s.type==='post'?1.27:1.18)
-     for(let j=1;j<=10;j++){
-       const u=j/10,h=eye(mix(target.x,A.x,u),mix(target.z,A.z,u))
-       A.y=max(A.y,target.y+(h+.43-target.y)/u)
-     }
      cam.position.copy(A);fov=33
    }
    if(!home&&isDig&&far&&this.model.cabinEye){
-     const a=s.yaw+s.swing+.21
+     const a=s.yaw+s.swing+.21+(this.look?.yaw||0),base=Math.atan(.726)
+     if(this.look)this.look.pitch=clamp(this.look.pitch,-1.35-base,1.35-base)
      this.model.cabinEye.getWorldPosition(cam.position)
-     target.copy(cam.position).add(A.set(sin(a),-.726,-cos(a)))
+     target.copy(cam.position).add(A.set(sin(a),-Math.tan(base+(this.look?.pitch||0)),-cos(a)))
      fov=78;this.snap=true
    }
    if(!home&&isDig&&view===3){
@@ -406,11 +437,6 @@ export class View{
      const viewHeight=point(target.x,target.z)
      target.y=max(target.y,viewHeight+.28)
      A.set(target.x-sin(az)*r*cos(pitch),target.y+sin(pitch)*r,target.z+cos(az)*r*cos(pitch))
-     // Maintain an unobstructed sight line when the camera swings uphill.
-     for(let j=2;j<=14;j++){
-       const u=j/14,h=point(mix(target.x,A.x,u),mix(target.z,A.z,u))
-       A.y=max(A.y,target.y+(h+.23-target.y)/u)
-     }
      cam.position.copy(A)
      fov=high?51:side?41:45
    }
@@ -421,6 +447,17 @@ export class View{
      cam.position.set(target.x-sin(yaw)*range*cos(pitch),target.y+range*sin(pitch),target.z+cos(yaw)*range*cos(pitch))
      cam.position.y=max(cam.position.y,this.world.height(cam.position.x,cam.position.z)+2.6)
      fov=this.overlook.fov
+   }
+   const cabin=isDig&&far&&this.model.cabinEye&&!this.orbit
+   if(this.look&&!cabin&&!this.orbit&&!this.aerial)this.orbitVehicle(s,target)
+   // Test terrain along the final sight line, including the rotated boom.
+   const low=!home&&!s.race&&!s.patrol&&!s.machine&&(view===0||this.look)
+   if(low||s.sandbox&&!this.aerial&&!cabin){
+     const eye=cam.position,steps=low?10:14,margin=low?.43:.23
+     for(let j=low?1:2;j<=steps;j++){
+       const u=j/steps,h=this.world.height(mix(target.x,eye.x,u),mix(target.z,eye.z,u))
+       eye.y=max(eye.y,target.y+(h+margin-target.y)/u)
+     }
    }
    // A longer near plane gives distant glazing and reliefs more depth
    // precision on mobile GPUs. Preserve the close cabin view elsewhere.
