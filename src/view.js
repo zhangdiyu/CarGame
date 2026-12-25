@@ -48,9 +48,9 @@ function glow(type){
 }
 function post(){
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,2)
- const m=new T.ShaderMaterial({uniforms:{bloom:{value:null},sunUv:{value:new T.Vector3()},range:{value:248},forest:{value:0},src:{value:null},depthMap:{value:null},focus:{value:10},pixel:{value:new T.Vector2()},home:{value:0},luma:{value:1}},
+ const m=new T.ShaderMaterial({uniforms:{pixelAngle:{value:0},desert:{value:0},bloom:{value:null},sunUv:{value:new T.Vector3()},range:{value:248},forest:{value:0},src:{value:null},depthMap:{value:null},focus:{value:10},pixel:{value:new T.Vector2()},home:{value:0},luma:{value:1}},
  vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
- fragmentShader:`varying vec2 v;uniform sampler2D src;uniform sampler2D depthMap;uniform vec2 pixel;uniform float home,luma,focus,range,forest;
+ fragmentShader:`varying vec2 v;uniform sampler2D src;uniform sampler2D depthMap;uniform vec2 pixel;uniform float home,luma,focus,range,forest,desert,pixelAngle;
  uniform sampler2D bloom;uniform vec3 sunUv;
  float readZ(vec2 uv){return (.15*range)/(range-texture2D(depthMap,uv).r*(range-.15));}
  void main(){
@@ -67,7 +67,24 @@ function post(){
   }
   c=mix(c,b/w,min(1.,amount*3.));
  }
- if(z<29.){
+ if(desert>.5&&z<120.){
+   // Opposing depth samples cancel the gradient of a planar slope.
+   // Clamp the radius in metres, rejecting distant silhouettes.
+   float metres=max(.001,z*pixelAngle);
+   float occ=0.;
+   for(int i=0;i<6;i++){
+     float k=float(i);
+     float angle=1.19998*k;
+     float r=clamp((.053+.024*k*k)/metres,1.,11.);
+     vec2 offset=pixel*vec2(cos(angle),sin(angle))*r;
+     vec2 dz=z-vec2(readZ(v+offset),readZ(v-offset));
+     float radius=metres*r;
+     vec2 slope=dz*inversesqrt(dz*dz+vec2(radius*radius));
+     slope*=1.-smoothstep(vec2(radius+.18),vec2(3.*radius+.45),abs(dz));
+     occ+=max(0.,slope.x+slope.y-.08);
+   }
+   c*=1.-min(.39,.078*occ)*(1.-smoothstep(34.,120.,z));
+ }else if(z<29.){
   float occ=0.;
   for(int i=0;i<8;i++){
    float a=float(i)*2.4;
@@ -80,7 +97,7 @@ function post(){
  // The sun is projected from the same direction as the shadow camera.
  // Light leaks through visible gaps only. Nearby subjects stay in focus.
  vec3 light=texture2D(bloom,v).rgb;
- c+=light*(.13+forest*.12);
+ c+=light*(.13+forest*.12-.052*desert);
  if(sunUv.z>.001){
    vec2 dir=sunUv.xy-v;
    float halo=exp(-dot(dir,dir)*2.8)*sunUv.z;
@@ -90,19 +107,31 @@ function post(){
      float path=smoothstep(7.,52.,readZ(uv));
      scattering+=path*clamp(texture2D(bloom,uv).g*1.4+.18,0.,1.);
    }
-   c+=vec3(1.,.767,.441)*halo*(.045+.038*scattering)*smoothstep(1.,12.,z);
+   c+=vec3(1.,.767,.441)*halo*(1.-.53*desert)*(.045+.038*scattering)*smoothstep(1.,12.,z);
  }
  // Neutral highlight rolloff after linear light accumulation.
  c=max(vec3(0.),c*luma);
  float peak=max(c.r,max(c.g,c.b));
- if(peak>.67){
+ if(desert>.5){
+   // Luminance-preserving shoulder. Keep subtle tonal separation in shade
+   // and let only the brightest highlights approach white.
+   float y=dot(c,vec3(.2126,.7152,.0722));
+   float tone=y*(2.05*y+.24)/(y*(2.05*y+1.06)+.285);
+   c*=tone/max(.0001,y);
+   float high=max(c.r,max(c.g,c.b));
+   if(high>.79){
+     float roll=1.-.0441/(high-.58);
+     c*=roll/high;
+     c=mix(c,vec3(roll),.26*(1.-exp(.79-high)));
+   }
+ }else if(peak>.67){
    float rolled=1.-.1089/(peak-.34);
    c*=rolled/peak;
    c=mix(c,vec3(rolled),.14*(1.-exp(.67-peak)));
  }
  float gray=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(gray),c,.936-forest*.037);
  c*=mix(vec3(.969,.982,1.021),vec3(1.024,1.008,.976),smoothstep(.025,.75,gray));
- c*=.93+.105*smoothstep(.015,.37,gray);
+ c*=.93+.105*smoothstep(.015,.37,gray)+desert*.032;
  c*=1.006-.25*dot(q,q);
  gl_FragColor=vec4(max(c,vec3(0.)),1.);
  #include <colorspace_fragment>
@@ -128,6 +157,7 @@ export class View{
   this.fill=put(scene,new T.PointLight(0xffce70,0,7))
   this.post=post()
   const hdr=this.gl.capabilities.isWebGL2&&this.gl.extensions?.has('EXT_color_buffer_float')
+  this.hdr=!!hdr
   this.target=new T.WebGLRenderTarget(1,1,{samples:this.gl.capabilities.isWebGL2?(hdr?2:4):0,type:hdr?T.HalfFloatType:T.UnsignedByteType})
   this.glow=glow(this.target.texture.type)
   this.post.m.uniforms.bloom.value=this.glow.output
@@ -233,6 +263,7 @@ export class View{
    this.snap=true
  }
  change(l,w){
+   this.world?.daylight?.dispose()
    if(this.world)dispose(this.world.group)
    this.level=l;this.world=w;this.scene.add(w.group)
    let night=l.theme==='night',rain=l.weather==='rain',dusk=l.theme==='dusk'
@@ -252,18 +283,31 @@ export class View{
     this.sun.color.set(rain?0xfff3db:0xffe2ae);this.sun.intensity=rain?2.3:3.05
     this.hemi.intensity=rain?1.21:1.04;this.hemi.groundColor.set(0xb4af99);this.rim.position.set(8,8,12);this.rim.intensity=.42;this.scene.fog.density=rain?.017:.014;this.rim.color.setHex(0xe4f1ff)
    }else {this.rim.position.set(5,8,-14);this.rim.color.setHex(0xffefcb)}
-   if(l.mode==='pit'){
-     this.sun.color.setHex(0xffedd1);this.sun.intensity=3.87
-     this.hemi.color.setHex(0xbcd9fc);this.hemi.groundColor.setHex(0xc2a482)
-     this.hemi.intensity=1.02;this.rim.intensity=.196
-     this.scene.fog.density=.00157
-   }
-   this.post.m.uniforms.luma.value=l.mode==='pit'?.92:1
+   this.post.m.uniforms.desert.value=w.daylight?1:0
+   this.post.m.uniforms.luma.value=1
+   if(w.daylight)this.setDaylight(this.sunIndex||0)
    this.post.m.uniforms.home.value=this.home?1:0
+ }
+ setDaylight(index){
+   const {world:w}=this
+   const day=w.daylight
+   if(!day)return
+   this.sunIndex=index
+   w.background=day.select(index,this.hdr)
+   const t=day.time
+   this.sun.color.setHex(t.sun);this.sun.intensity=t.power
+   this.hemi.color.setHex(t.sky);this.hemi.groundColor.setHex(t.bounce)
+   this.hemi.intensity=t.fill;this.rim.intensity=0
+   this.scene.fog.color.setHex(t.mist);this.scene.fog.density=t.density
+   this.post.m.uniforms.luma.value=t.exposure
+   if(this.model&&this.modelDay===day)day.bind(this.model.root,true)
  }
  setModel(model){
    if(this.model)dispose(this.model.root)
-   finishCar(model.root,this.world?.background||tex.canopy);this.model=model;this.scene.add(model.root);this.snap=true
+   this.modelDay=this.world?.daylight
+   finishCar(model.root,this.world?.background||tex.canopy,!!this.modelDay)
+   this.modelDay?.bind(model.root,true)
+   this.model=model;this.scene.add(model.root);this.snap=true
  }
  pose(s,dt){
    let car=this.model.root
@@ -350,10 +394,11 @@ export class View{
      fov=this.overlook.fov
    }
    if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
+   this.post.m.uniforms.pixelAngle.value=.00412*Math.tan(fov*PI/360)
    this.focus.lerp(target,this.snap||home?1:1-Math.exp(-dt*12))
    cam.lookAt(this.focus);cam.updateMatrixWorld();this.snap=false
    this.post.m.uniforms.focus.value=!home&&isDig&&far?3.6:cam.position.distanceTo(F.set(s.x,s.y+1,s.z))
-   if(s.sandbox)this.sun.position.set(s.x+23.2,s.y+16.2,s.z+32)
+   if(s.sandbox)this.sun.position.set(s.x,s.y,s.z).addScaledVector(this.world.daylight.sun,43)
    else if(this.level.theme==='forest'||this.level.mode==='dig')this.sun.position.set(s.x-3.5,s.y+8.2,s.z-19)
    else this.sun.position.set(s.x-12,s.y+(this.level.theme==='dusk'?12:20),s.z+8)
    this.sun.target.position.set(s.x,s.y,s.z)
@@ -366,11 +411,22 @@ export class View{
    }
    if(this.aerial){
      this.sun.target.position.copy(target)
-     this.sun.position.copy(target).add(A.set(104.4,72.9,144))
+     this.sun.position.copy(target).addScaledVector(this.world.daylight.sun,182)
+   }
+   if(s.sandbox){
+     const day=this.world.daylight
+     // Stabilise sub-texel motion in the dynamic projection on slow turns.
+     const right=A.crossVectors(day.sun,cam.up).normalize(),up=F.crossVectors(right,day.sun)
+     const anchor=this.sun.target.position,pixel=2*extent/this.sun.shadow.mapSize.width
+     for(const axis of [right,up]){
+       const d=axis.dot(anchor),shift=Math.round(d/pixel)*pixel-d
+       anchor.addScaledVector(axis,shift);this.sun.position.addScaledVector(axis,shift)
+     }
+     day.prepare(gl,this.world.field.revision,s.time)
    }
    const sunUv=this.post.m.uniforms.sunUv.value
    sunUv.subVectors(this.sun.position,this.sun.target.position).normalize().multiplyScalar(60).add(cam.position).project(cam)
-   const visible=sunUv.z<1&&sunUv.z>0&&this.level.weather!=='rain'&&!s.sandbox
+   const visible=sunUv.z<1&&sunUv.z>0&&this.level.weather!=='rain'
    sunUv.set(.5+.5*sunUv.x,.5+.5*sunUv.y,visible?clamp(1.9-abs(sunUv.x))*clamp(2.35-abs(sunUv.y)):0)
    const night=this.level.theme==='night'
    this.head.position.set(s.x+sin(s.yaw)*1.6,s.y+1.05,s.z-cos(s.yaw)*1.6)

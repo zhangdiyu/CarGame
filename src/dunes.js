@@ -8,6 +8,7 @@ import {pavilion} from './pavilion.js'
 import {walks} from './walks.js'
 import {visitors} from './visitors.js'
 import {oasis} from './oasis.js'
+import {atlasGLSL} from './daylight.js'
 
 const {cos,sin,sqrt,abs,min,max,hypot,PI,pow}=Math
 const waterLevel=-.32
@@ -139,7 +140,7 @@ export function horizon(group,field){
 
 // A reflection camera is mirrored about the actual water plane. The strip's
 // edges coincide with the height field's waterline even at the tapered tips.
-function spring(root){
+function spring(root,daylight){
  const p=[],t=[],ix=[]
  for(let i=0;i<=400;i++){
    const u=100*i/400-50
@@ -166,6 +167,10 @@ function spring(root){
        gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);
      }`,
    fragmentShader:`
+     #include <packing>
+     ${atlasGLSL}
+     uniform vec3 desertSun,beam,skyFill;
+     uniform mat4 basinMatrix;
      uniform sampler2D tDiffuse;
      uniform float clock,reflections;
      varying vec4 projected;
@@ -182,23 +187,28 @@ function spring(root){
        vec3 N=normalize(vec3(.013*wind,1.,.009*swell+detail*(.021*wave+.011*wind)));
        float fresnel=.04+.42*pow(1.-clamp(dot(eye,N),0.,1.),4.);
        vec2 q=projected.xy/max(.001,projected.w)+N.xz*(.059+.083*detail);
-       vec3 mirrored=mix(vec3(.26,.39,.44),texture2D(tDiffuse,clamp(q,.001,.999)).rgb,reflections);
+       float lit=basinLight((basinMatrix*vec4(at,1.)).xyz);
+       vec3 mirrored=mix(.64*skyFill,texture2D(tDiffuse,clamp(q,.001,.999)).rgb,reflections);
        vec3 body=mix(vec3(.196,.19,.073),vec3(.016,.115,.103),smoothstep(.02,3.7,depth));
-       vec3 col=mix(body*(1.+.025*swell),mirrored,fresnel);
-       col+=vec3(2.6,2.2,1.5)*pow(max(0.,dot(reflect(-eye,N),normalize(vec3(.58,.405,.80)))),780.);
+       vec3 waterLight=.58*skyFill+beam*(.33*desertSun.y*lit);
+       vec3 col=mix(body*(1.+.025*swell)*waterLight,mirrored,fresnel);
+       float spec=max(0.,dot(reflect(-eye,N),desertSun));
+       col+=beam*lit*(.08*pow(spec,140.)+1.26*pow(spec,1780.));
        gl_FragColor=vec4(col,1.);
        #include <colorspace_fragment>
      }`}
  const m=put(root,new Reflector(g,{shader,textureWidth:640,textureHeight:360,multisample:0}),0,waterLevel,0)
+ Object.assign(m.material.uniforms,daylight.uniforms)
  m.name='Crescent Spring';m.rotation.x=-PI/2
  m.material.side=T.DoubleSide
  const mirror=m.onBeforeRender
  const lastEye=new T.Vector3(Infinity,0,0)
- let count=0
+ let count=0,prev=-1
  m.onBeforeRender=function(renderer,scene,cam){
    const u=this.material.uniforms
    if(!renderer.extensions.has('EXT_color_buffer_float')){u.reflections.value=0;return}
-   if(count++%2===0||lastEye.distanceToSquared(cam.position)>2){
+   if(count++%2===0||lastEye.distanceToSquared(cam.position)>2||prev!==daylight.index){
+     prev=daylight.index
      lastEye.copy(cam.position);mirror.call(this,renderer,scene,cam)
    }
  }
@@ -206,49 +216,15 @@ function spring(root){
 }
 
 
-// Keep the oasis grounded even when the moving 38 m shadow camera follows
-// a distant vehicle. Project static canopy and roof triangles once onto
-// the flat shore, in field cells. The live close-range shadow adds detail.
-function bankShade(f,buildings){
- const row=f.n+1,shade=f.shade=new Uint8Array(row*row),p=new T.Vector3()
- for(const mesh of buildings){
-   mesh.updateMatrixWorld(true)
-   const pos=mesh.geometry.attributes.position,ix=mesh.geometry.index.array
-   const x=new Float32Array(pos.count),z=new Float32Array(pos.count)
-   for(let k=0;k<pos.count;k++){
-     p.fromBufferAttribute(pos,k).applyMatrix4(mesh.matrixWorld)
-     const rise=max(0,p.y-.12)/.405
-     x[k]=(p.x-f.x-.58*rise)/f.dx
-     z[k]=(p.z-f.z-.8*rise)/f.dx
-   }
-   const amount=mesh.material.map?78:98
-   for(let k=0;k<ix.length;k+=3){
-     const a=ix[k],b=ix[k+1],c=ix[k+2]
-     const l=max(1,Math.ceil(min(x[a],x[b],x[c]))),r=min(f.n-1,max(x[a],x[b],x[c]))
-     const t=max(1,Math.ceil(min(z[a],z[b],z[c]))),d=min(f.n-1,max(z[a],z[b],z[c]))
-     if(l>r||t>d)continue
-     const u=x[b]-x[a],v=z[b]-z[a],s=x[c]-x[a],w=z[c]-z[a],area=u*w-v*s
-     if(abs(area)<.0001)continue
-     for(let j=t;j<=d;j++)for(let i=l;i<=r;i++){
-       const q=i-x[a],y=j-z[a],m=(q*w-y*s)/area,n=(u*y-v*q)/area
-       if(m>=0&&n>=0&&m+n<=1)shade[j*row+i]=max(amount,shade[j*row+i])
-     }
-   }
- }
- f.dirty=[0,0,Math.ceil((47-f.x)/f.dx),Math.ceil((8-f.z)/f.dx)]
- f.flush()
-}
-export function crescent(group,colliders,field){
+export function crescent(group,colliders,daylight){
  for(let i=0;i<=200;i++)for(const side of [-1,1]){
    const u=.5*i-50,[x,z]=world(u,bank(u,side))
    colliders.push({x,z,r:.24})
  }
  const site={world,bank,roadU,height:(u,v)=>duneHeight(u-10,v-40),crest:u=>[u,crestV(u)]}
- const start=group.children.length
  pavilion(group,colliders,site)
  oasis(group,colliders,site)
- bankShade(field,group.children.slice(start))
  walks(group,colliders,site)
  visitors(group,site,colliders)
- return spring(group)
+ return spring(group,daylight)
 }

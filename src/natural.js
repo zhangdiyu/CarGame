@@ -8,13 +8,13 @@ export async function loadLand(){
     const m=await loader.loadAsync(src)
     m.colorSpace=T.SRGBColorSpace;m.anisotropy=8
     m.wrapS=m.wrapT=T.RepeatWrapping
-    if(name==='canopy'||name==='dunes')m.mapping=T.EquirectangularReflectionMapping
+    if(name==='canopy')m.mapping=T.EquirectangularReflectionMapping
     tex[name]=m
  }))
 }
 // Each rigid part has object-space finish coordinates, so dirt and grain
 // travel with moving panels, bucket teeth, track links and wheel assemblies.
-export function finishCar(root,environment=tex.canopy){
+export function finishCar(root,environment=tex.canopy,desert=false){
  const installed=new Set()
  root.traverse(o=>{
    if(!o.isMesh||!o.material?.isMeshStandardMaterial)return
@@ -28,6 +28,60 @@ export function finishCar(root,environment=tex.canopy){
    m.envMapIntensity=glass?1.22:metal?1.68:m.roughness<.39?.94:.38
    if(m.transparent){m.depthWrite=false;m.forceSinglePass=true;o.castShadow=false}
    m.fog=false
+   if(desert&&machine){
+     if(glass){
+       m.envMapIntensity=1.34
+       m.roughness=.17
+       m.clearcoatRoughness=.16
+       return
+     }
+     if(!m.vertexColors||m.emissive.getHex())return
+     // Match the rigid-part batches built by makeMachine. Track links and
+     // dark structural steel share one material, including instanced draws.
+     if(m.isMeshPhysicalMaterial){
+       m.setValues({roughness:.31,metalness:.035,clearcoat:.68,clearcoatRoughness:.225,envMapIntensity:.93})
+     }else if(!metal){
+       m.setValues({roughness:.84,metalness:.01,envMapIntensity:.64}) // rubber
+     }else if(m.roughness<.25){
+       m.setValues({roughness:.19,metalness:.92,envMapIntensity:1.17}) // piston rods
+     }else if(m.roughness<.4){
+       m.setValues({roughness:.325,metalness:.77,envMapIntensity:1.24}) // machined fittings
+     }else{
+       m.setValues({roughness:.56,metalness:.63,envMapIntensity:1.08}) // tracks and bucket
+     }
+     m.customProgramCacheKey=()=>'desert-machine'
+     m.onBeforeCompile=shader=>{
+       // Use the live chassis frame so raised tools stay clean and the dust
+       // line follows the tracks even on a slope. mvPosition includes instances.
+       shader.uniforms.chassis={value:root.matrixWorld}
+       shader.vertexShader='uniform mat4 chassis; varying vec4 panel;\n'+
+         shader.vertexShader.replace('#include <project_vertex>',`
+           #include <project_vertex>
+           vec3 fromBase=mvPosition.xyz-(viewMatrix*chassis[3]).xyz;
+           panel=vec4(position,dot(fromBase,mat3(viewMatrix)*chassis[1].xyz));
+         `)
+       shader.fragmentShader='varying vec4 panel;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+         #include <color_fragment>
+         float foot=1.-smoothstep(.04,1.18,panel.w);
+         float detail=1.-smoothstep(.03,.12,length(fwidth(panel.xyz)));
+         vec3 grain=sin(panel.xyz*vec3(11.,16.,9.)+panel.yzx*7.);
+         float stain=detail*(grain.x*grain.y+.5*grain.z);
+         float film=foot*(.085+.031*stain);
+         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.194,.089),film);
+       `).replace('#include <roughnessmap_fragment>',`
+         #include <roughnessmap_fragment>
+         roughnessFactor+=.53*film+.022*stain+.04*(1.-detail);
+       `).replace('#include <metalnessmap_fragment>',`
+         #include <metalnessmap_fragment>
+         metalnessFactor*=1.-film;
+       `).replace('#include <aomap_fragment>',`
+         #include <aomap_fragment>
+         reflectedLight.indirectDiffuse*=1.-.29*foot;
+         reflectedLight.indirectSpecular*=1.-.19*foot;
+       `)
+     }
+     return
+   }
    if(glass||!m.vertexColors||m.emissive.getHex())return
    const mixed=!!m.userData.mixedFinish
    m.customProgramCacheKey=()=>['coachwork3',machine,mixed].join('-')

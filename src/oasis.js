@@ -52,28 +52,90 @@ function sprayMap(species){
  return tex
 }
 
-// Fixed in world space. Each shoot leans from its supporting branch, with
-// darker bases and brighter tips, and casts a cutout shadow from both sides.
-function foliage(parent,species){
- const pos=[],color=[],uv=[],indices=[]
- function vertex(x,y,z,c,l,u,v){
-   pos.push(x,y,z);color.push(c.r*l,c.g*l,c.b*l);uv.push(u,v)
+// Use the main directional light after Three has sampled its shadow map.
+// Its direction and geometryViewDir are both in the current camera's space,
+// including the mirrored camera used by the spring.
+function leafLighting(shader){
+ const lights=T.ShaderChunk.lights_fragment_begin.replace(
+   /(getDirectionalLightInfo\s*\([\s\S]*?RE_Direct\s*\([^;]+;)/,`$1
+   #if UNROLLED_LOOP_INDEX == 0
+     float forwardScatter=max(0.,dot(-directLight.direction,geometryViewDir));
+     float unlitSide=smoothstep(-.32,.84,-dot(geometryNormal,directLight.direction));
+     float throughLeaf=.04+.11*unlitSide+.33*pow(forwardScatter,5.)*(.48+.52*unlitSide);
+     reflectedLight.directDiffuse+=directLight.color*RECIPROCAL_PI*material.diffuseColor
+       *vec3(1.16,1.,.69)*throughLeaf*vOpenSky;
+   #endif
+   `)
+ shader.vertexShader='attribute float openSky; varying float vOpenSky;\n'+
+   shader.vertexShader.replace('#include <begin_vertex>',`
+     #include <begin_vertex>
+     vOpenSky=openSky;
+   `)
+ shader.fragmentShader='varying float vOpenSky;\n'+shader.fragmentShader
+   .replace('#include <normal_fragment_begin>',`
+     #include <normal_fragment_begin>
+     // The normals belong to a curved crown, not the two faces of a card.
+     #ifdef DOUBLE_SIDED
+       normal*=faceDirection;
+       nonPerturbedNormal=normal;
+     #endif
+   `)
+   .replace('#include <lights_fragment_begin>',lights)
+   .replace('#include <aomap_fragment>',`
+     #include <aomap_fragment>
+     reflectedLight.indirectDiffuse*=vOpenSky;
+     reflectedLight.indirectSpecular*=vOpenSky;
+     reflectedLight.directDiffuse*=mix(.69,1.,vOpenSky);
+   `)
+}
+
+// A soft sky-visibility estimate from the overlapping canopy volumes.
+// A crown only shades points inside or beneath it, including low scrub.
+function openness(x,y,z,crowns){
+ let cover=0
+ for(const tree of crowns){
+   const dx=x-tree.x,dz=z-tree.z
+   const inside=1-(dx*dx+dz*dz)*tree.invR2
+   if(inside>0)cover+=inside*clamp((tree.top-y)*tree.invH)
  }
- function add(x,y,z,w,h,a,d,c){
-   const i=pos.length/3,b=sin(a)*w*.5,f=cos(a)*w*.5
-   const dx=cos(a)*d,dz=sin(a)*d,base=h<0?.91:.55,tip=h<0?.82:1.18
-   vertex(x-b,y,z+f,c,base,0,0);vertex(x+b,y,z-f,c,base,1,0)
-   vertex(x+dx-b,y+h,z+dz+f,c,tip,0,1);vertex(x+dx+b,y+h,z+dz-f,c,tip,1,1)
+ return .32+.68/(1+1.12*cover)
+}
+
+function foliage(parent,species,crowns){
+ const pos=[],color=[],uv=[],indices=[],normals=[],sky=[]
+ const grass=species==='reed'
+ function add(x,y,z,w,h,a,d,c,crown){
+   const i=pos.length/3,sa=sin(a),ca=cos(a),b=sa*w*.5,f=ca*w*.5
+   const dx=ca*d,dz=sa*d,base=h<0?.91:.55,tip=h<0?.82:1.18
+   // Blend the branch direction with a rounded, outward-facing canopy.
+   // Each corner turns slightly towards its edge to break up flat highlights.
+   const nx=crown?(x-crown.x)*crown.invR:0,nz=crown?(z-crown.z)*crown.invR:0
+   const ny=crown?clamp((y-crown.top)*crown.invH+1):0
+   const bend=grass?.33:.57,grey=.24*c.r+.66*c.g+.1*c.b
+   for(let k=0;k<4;k++){
+     const u=k%2,v=k>>1,side=u*2-1,l=v?tip:base
+     const X=x+side*b+v*dx,Y=y+v*h,Z=z-side*f+v*dz
+     pos.push(X,Y,Z);uv.push(u,v)
+     color.push((.82*c.r+.18*grey)*l,(.82*c.g+.18*grey)*l,(.82*c.b+.18*grey)*l)
+     const ax=nx+ca*bend+sa*side*.28,az=nz+sa*bend-ca*side*.28
+     const ay=grass?.71+.31*v:.15+ny*.63+(h>0?v*.43:(1-v)*.18)
+     const inv=1/sqrt(ax*ax+ay*ay+az*az)
+     normals.push(ax*inv,ay*inv,az*inv)
+     sky.push(Math.round(255*openness(X,Y,Z,crowns)*(v||h<0?1:.82)))
+   }
    indices.push(i,i+1,i+2,i+2,i+1,i+3)
  }
  function bake(){
    const g=new T.BufferGeometry()
    g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+   g.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
+   g.setAttribute('openSky',new T.Uint8BufferAttribute(sky,1,true))
    g.setAttribute('color',new T.Float32BufferAttribute(color,3))
    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
-   g.setIndex(indices);g.computeVertexNormals()
+   g.setIndex(indices)
    const mat=new T.MeshStandardMaterial({map:sprayMap(species),side:T.DoubleSide,
-     roughness:.91,vertexColors:true,alphaTest:.27,emissive:0x111907})
+     roughness:.89,vertexColors:true,alphaTest:.27})
+   mat.onBeforeCompile=leafLighting
    const mesh=new T.Mesh(g,mat)
    mesh.name=species;mesh.castShadow=mesh.receiveShadow=true;parent.add(mesh)
  }
@@ -82,7 +144,8 @@ function foliage(parent,species){
 
 export function oasis(parent,colliders,{world,height,bank}){
  const rand=rng(43812),c=new T.Color()
- const reed=foliage(parent,'reed'),leaf=foliage(parent,'poplar'),trail=foliage(parent,'willow')
+ const crowns=[]
+ const reed=foliage(parent,'reed',crowns),leaf=foliage(parent,'poplar',crowns),trail=foliage(parent,'willow',crowns)
  const bark=[],barkColor=[],tri=[]
  const tint=(rgb,scale=1)=>c.setHex(rgb).multiplyScalar(scale)
  function limb(p,q,r,t){
@@ -102,7 +165,7 @@ export function oasis(parent,colliders,{world,height,bank}){
      if(i>0&&i<6)tri.push(start,e,b,start+1,b+1,e+1)
    }
  }
- function tree(u,v,h,willow=false){
+ function tree(u,v,h,willow,canopy){
    const [x,z]=world(u,v),y=height(u,v),r=h*.033
    colliders.push({x,z,r:r*1.18,kind:willow?'willow':'poplar'})
    const phase=rand()*tau
@@ -137,10 +200,10 @@ export function oasis(parent,colliders,{world,height,bank}){
          const X=tip.x+radius*cos(angle),Z=tip.z+radius*sin(angle)
          const Y=tip.y+size*(.82*rand()-.39-.41*f*f)
          tint(tone,light*(.65+rand()*.67))
-         leaf.add(X,Y,Z,size*.91,size*(.37+.53*rand()),angle+rand()-.5,size*(.17+.45*rand()),c)
+         leaf.add(X,Y,Z,size*.91,size*(.37+.53*rand()),angle+rand()-.5,size*(.17+.45*rand()),c,canopy)
          if(willow&&j%3!==0){
            tint(0x79943e,light*(.83+rand()*.58))
-           trail.add(X,Y+.11,Z,size*.54,-size*(.66+rand()*1.92),angle,size*.29,c)
+           trail.add(X,Y+.11,Z,size*.54,-size*(.66+rand()*1.92),angle,size*.29,c,canopy)
          }
        }
      }
@@ -148,12 +211,18 @@ export function oasis(parent,colliders,{world,height,bank}){
  }
  // Open, uneven groups on the tongue of land between the spring and the pavilion.
  // The second coordinate is the distance from the water, not from the site origin.
- for(const [u,offset,h,w] of [
+ const grove=[
    [-12,9,5,1],[-9,12,7.8],[-9.6,16.4,5.3],[-6.1,9.2,6.3,1],
    [-3.1,12.7,8.6],[-2.9,17,6.6],[.2,20.3,4.8,1],[1,15.3,7.2],
    [3.6,8.7,6.2,1],[5,13.6,8.1],[7.4,10.6,5.6,1],[9.2,15.5,5.3],
    [12,12.6,6.8],[14.2,9,5.8,1],[16.8,12.3,5],[20.3,10,3.8,1]
- ])tree(u,bank(u,1)+offset,h,w)
+ ]
+ // Build the full occluder list first, so planting order never affects light.
+ for(const [u,offset,h,willow] of grove){
+   const v=bank(u,1)+offset,[x,z]=world(u,v),invR=1/(h*(willow?.52:.45))
+   crowns.push({x,z,top:height(u,v)+h*1.05,invH:1/(.57*h),invR,invR2:invR*invR})
+ }
+ grove.forEach(([u,offset,h,w],i)=>tree(u,bank(u,1)+offset,h,w,crowns[i]))
 
  // Vary reed bed width, height and colour independently. Leave exposed banks
  // at the tips, with small openings where the water meets the footpath.

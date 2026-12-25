@@ -32,6 +32,7 @@ export function sandMaterial(tint=0xf0e4d2,wind=false){
      if(wind)shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`
        #include <common>
        varying vec3 duneWorld; varying vec3 duneNormal;
+       uniform vec3 desertSun; uniform vec4 rigPose;
        float quartz(vec2 p){
          vec3 z=fract(p.xyx*vec3(.1031,.103,.0973));
          z+=dot(z,z.yzx+33.33); return fract((z.x+z.y)*z.z);
@@ -43,6 +44,28 @@ export function sandMaterial(tint=0xf0e4d2,wind=false){
                     mix(quartz(k+vec2(0,1)),quartz(k+1.),t.x),t.y);
        }
      `)
+     if(wind){
+       // Oren–Nayar rough diffuse response for quartz grains. Leave the
+       // dielectric specular lobe to Three's microfacet BRDF.
+       const physical=T.ShaderChunk.lights_physical_pars_fragment.replace(
+         'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );',`
+         float nv=max(.001,dot(geometryNormal,geometryViewDir));
+         float tangent=max(0.,dot(directLight.direction,geometryViewDir)-dotNL*nv);
+         float retro=tangent/max(.18,max(dotNL,nv));
+         reflectedLight.directDiffuse+=irradiance*BRDF_Lambert(material.diffuseColor)*(.803+.316*min(1.58,retro));
+       `)
+       shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',physical)
+         .replace('#include <aomap_fragment>',`
+           #include <aomap_fragment>
+           // Project a pair of diffuse contact lobes onto the actual live
+           // sand surface underneath the track shoes, including on slopes.
+           vec2 localRig=mat2(rigPose.w,rigPose.z,rigPose.z,-rigPose.w)*(duneWorld.xz-rigPose.xy);
+           vec2 trackGap=max(abs(vec2(abs(localRig.x)-.81,localRig.y))-vec2(.19,1.22),0.);
+           float occluded=.77*exp(-dot(trackGap,trackGap)*9.)+.33*exp(-.65*dot(localRig,localRig));
+           reflectedLight.indirectDiffuse*=1.-min(.91,occluded);
+           reflectedLight.indirectSpecular*=1.-min(.83,occluded);
+         `)
+     }
      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
        vec2 st=vMapUv;
        vec3 granules=texture2D(map,st).rgb;
@@ -53,7 +76,7 @@ export function sandMaterial(tint=0xf0e4d2,wind=false){
          // Wind-ripple trains disappear under fresh cuts and at grazing
          // viewing angles where their wavelengths would alias.
          vec2 p=duneWorld.xz;
-         float facing=dot(duneNormal,normalize(vec3(.58,.405,.80)));
+         float facing=dot(duneNormal,desertSun);
          float shade=1.-smoothstep(-.35,.42,facing);
          float steep=1.-clamp(duneNormal.y,0.,1.);
          vec3 ancient=texture2D(map,mat2(.71,.7,-.7,.71)*st*.075+.31).rgb;
@@ -188,7 +211,7 @@ export class SandField {
    const len=(n+1)**2
    const y=this.y=new Float64Array(len),bed=this.bed=new Float64Array(len)
    this.scar=new Float32Array(len)
-   this.dirty=[0,0,n,n];this.flow=empty()
+   this.revision=0;this.dirty=[0,0,n,n];this.flow=empty()
    for(let j=0,k=0;j<=n;j++)for(let i=0;i<=n;i++,k++){
      const x=this.x+i*dx,z=this.z+j*dx
      bed[k]=base(x,z);y[k]=max(bed[k],level(x,z,bed[k]))
@@ -307,6 +330,7 @@ export class SandField {
  flush(initial=false){
    const {n,dx,y,bed,dirty:r}=this
    if(r[0]===Infinity)return
+   this.revision++
    const row=n+1
    for(const tile of this.tiles){
      const {x,z,w,h,geometry:g}=tile
@@ -327,7 +351,7 @@ export class SandField {
        bounds.min.y=min(bounds.min.y,surface);bounds.max.y=max(bounds.max.y,surface)
        const concave=clamp((dx0+dx1+dz0+dz1-4*elev)/dx),cut=clamp((this.start[k]-elev)*1.72)
        const wear=this.scar[k],strata=this.dunes?.009*sin(.037*i+.015*j)+.009*sin(.032*j-.011*i):sin(8*elev+.12*i)*.018+sin(.068*i+.035*j)*.027
-       const c=(.97+strata-.32*concave-.135*wear-.17*cut)*(this.shade?1-this.shade[k]/255:1)
+       const c=.97+strata-.32*concave-.135*wear-.17*cut
        const wet=this.dunes?clamp(-elev*4)*.56:0
        C.setXYZ(id,c*(1-wet),c*(1-.09*cut-wet*.96),c*(1-.14*cut-wet*.8))
      }

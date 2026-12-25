@@ -3,13 +3,14 @@ import * as THREE from 'three'
 // The whole courtyard is one static mesh, including the exposed ends of
 // the beams. Roof UVs are in metres so tile courses match across buildings.
 function masonry(){
- const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88,side:THREE.DoubleSide})
+ const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.93,envMapIntensity:.89,side:THREE.DoubleSide})
  mat.onBeforeCompile=s=>{
-   s.vertexShader='attribute vec3 finish; varying vec3 vFinish; varying vec3 vLocal;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+   s.vertexShader='attribute vec4 shelter; varying vec4 vShelter; attribute vec3 finish; varying vec3 vFinish; varying vec3 vLocal;\n'+s.vertexShader.replace('#include <begin_vertex>',`
      #include <begin_vertex>
-     vFinish=finish; vLocal=position;
+     vFinish=finish; vLocal=position; vShelter=shelter;
    `)
    s.fragmentShader=`
+     varying vec4 vShelter;
      varying vec3 vFinish;
      varying vec3 vLocal;
      float mottling(vec3 p) {
@@ -21,7 +22,11 @@ function masonry(){
      #include <color_fragment>
      // Attenuate fine details before their spacing drops below a pixel.
      vec2 tile=vFinish.xy*vec2(5.4,4.7);
-     vec2 resol=1.-smoothstep(vec2(.12),vec2(.58),fwidth(tile));
+     vec2 resol=1.-smoothstep(vec2(.075),vec2(.39),fwidth(tile));
+     vec2 course=vFinish.z< -1.5?vFinish.xy*vec2(2.4,5.2):vLocal.xz*vec2(1.45,2.9);
+     // Take derivatives before offsetting alternate rows. Otherwise the
+     // half-brick discontinuity is misread as a very large pixel footprint.
+     vec2 footprint=fwidth(course);
      float relief=0.;
      float grain=mottling(floor(vLocal*23.))-.5;
      diffuseColor.rgb*=1.+.13*grain*(1.-smoothstep(.014,.09,length(fwidth(vLocal))));
@@ -29,14 +34,16 @@ function masonry(){
        float roll=cos(tile.x*6.283185);
        float cap=pow(max(0.,roll),2.);
        float seam=smoothstep(.83,.99,fract(tile.y));
-       relief=.026*cap*resol.x-.007*seam*resol.y;
+       relief=.019*cap*resol.x*resol.x-.004*seam*resol.y*resol.y;
        diffuseColor.rgb*=1.+(.17*roll+.09*cap)*resol.x-.27*seam*resol.y;
      }else if(vFinish.z<-.5){
-       vec2 p=vFinish.z< -1.5?vFinish.xy*vec2(2.4,5.2):vLocal.xz*vec2(1.45,2.9);
-       p.x+=.5*mod(floor(p.y),2.);
-       vec2 edge=abs(fract(p)-.5);
-       diffuseColor.rgb*=.94+.12*mottling(vec3(floor(p),0.))
-         -.27*smoothstep(.461,.497,max(edge.x,edge.y));
+       course.x+=.5*mod(floor(course.y),2.);
+       vec2 edge=abs(fract(course)-.5);
+       vec2 aa=max(vec2(.012),.5*footprint);
+       vec2 joint=smoothstep(vec2(.478)-aa,vec2(.478)+aa,edge);
+       float visibility=1.-smoothstep(.08,.48,max(footprint.x,footprint.y));
+       float blockTone=mottling(vec3(floor(course),0.))-.5;
+       diffuseColor.rgb*=.985+visibility*(.105*blockTone-.21*max(joint.x,joint.y));
      }
    `).replace('#include <normal_fragment_maps>',`
      #include <normal_fragment_maps>
@@ -45,6 +52,18 @@ function masonry(){
      float detTile=dot(tx,aTile);
      vec3 slopeTile=dFdx(relief)*aTile+dFdy(relief)*bTile;
      normal=normalize(max(1.e-8,abs(detTile))*normal-sign(detTile)*slopeTile);
+   `).replace('#include <aomap_fragment>',`
+     #include <aomap_fragment>
+     // Analytic ambient visibility inside the timber bays. Only indirect
+     // lighting is affected. Direct illumination uses the sun's shadow map.
+     float foot=1.-smoothstep(.0,.44,vShelter.x*4.);
+     float eaves=1.-smoothstep(.0,1.14,vShelter.y*4.);
+     float ends=smoothstep(.74,1.,abs(vShelter.z));
+     float skyAccess=vShelter.w*(1.-.27*foot)*(1.-.34*eaves)*(1.-.16*ends);
+     if(vFinish.z>.5 && !gl_FrontFacing)skyAccess*=.67;
+     // Enclosed areas receive a little more warm stone bounce than blue sky.
+     reflectedLight.indirectDiffuse*=skyAccess*mix(vec3(1.08,1.,.91),vec3(1.),skyAccess);
+     reflectedLight.indirectSpecular*=skyAccess*skyAccess;
    `)
  }
  return mat
@@ -55,7 +74,7 @@ export function pavilion(parent,colliders,{world,height}){
  const V=(x,y,z)=>new THREE.Vector3(x,y,z)
  const stone=0xb4a288,ash=0x796c5f,lime=0xdfc69e,wood=0x774430,dark=0x452c23,
        lattice=0x995d39,pane=0x292525,tile=0x676665,ridge=0x8f8779,bronze=0xb48c50
- const pos=[],rgb=[],indices=[],finish=[],tint=new THREE.Color()
+ const pos=[],rgb=[],indices=[],finish=[],shelter=[],tint=new THREE.Color()
  // A frame's local +z always faces out of the building.
  function frame(u,v,a=0){
    const c=cos(a),s=sin(a)
@@ -71,6 +90,20 @@ export function pavilion(parent,colliders,{world,height}){
    const p=f(x,0,z),[wx,wz]=world(p.x,p.z)
    colliders.push({x:wx,z:wz,r})
  }
+ // Store distances to floor and soffit, signed bay coordinate and
+ // openness in four signed bytes per vertex. Interpolate distances before
+ // evaluating falloff, so long wall faces need no geometric subdivision.
+ function bay(start,f,floor,ceiling,width=0,access=1){
+   const origin=f(0,0),sx=cos(f.angle),sz=-sin(f.angle)
+   const byte=n=>Math.round(127*Math.min(1,Math.max(-1,n)))
+   for(let i=start,k=4*start/3;i<pos.length;i+=3,k+=4){
+     const x=(pos[i]-origin.x)*sx+(pos[i+2]-origin.z)*sz
+     shelter[k]=byte((pos[i+1]-floor)/4)
+     shelter[k+1]=byte((ceiling-pos[i+1])/4)
+     shelter[k+2]=width?byte(2*x/width):0
+     shelter[k+3]=byte(access)
+   }
+ }
  function face(c,a,b,d,e,uv){
    const n=pos.length/3
    const brick=c===ash&&a.y!==d.y
@@ -78,6 +111,7 @@ export function pavilion(parent,colliders,{world,height}){
    let j=0
    for(const p of e?[a,b,d,e]:[a,b,d]){
      pos.push(p.x,p.y,p.z)
+     shelter.push(127,127,0,127)
      rgb.push(tint.r,tint.g,tint.b)
      if(brick)finish.push(a.distanceTo(b)*(p===b||p===d?1:0),p.y,-2)
      else if(uv===-1)finish.push(0,0,-1)
@@ -111,15 +145,17 @@ export function pavilion(parent,colliders,{world,height}){
    }
  }
  function post(f,x,y,h,r=.135){
+   const start=pos.length
    round(f,ash,x,y,0,r*1.47,.18,r*1.26)
    round(f,wood,x,y+.18,0,r,h-.18,r*.88)
    box(f,dark,x,y+h-.46,0,.34,.14,.36)
    box(f,lattice,x,y+h-.32,0,.57,.11,.64)
    box(f,wood,x,y+h-.21,0,.32,.11,.87)
    box(f,lattice,x,y+h-.1,0,.83,.1,.46)
+   bay(start,f,y,y+h,0,.94)
  }
  function rail(f,w,y,bays,rock=false){
-   const c=rock?stone:lattice
+   const start=pos.length,c=rock?stone:lattice
    for(let j=0;j<=bays;j++){
      const x=w*(j/bays-.5)
      box(f,c,x,y,0,.132,.89,.132)
@@ -128,9 +164,10 @@ export function pavilion(parent,colliders,{world,height}){
      for(let k=1;k<5;k++)box(f,c,x+w*k/(5*bays),y+.19,0,.049,.49,.05)
    }
    for(const h of [.12,.63,.77])box(f,c,0,y+h,0,w,.075,.085)
+   bay(start,f,y,y+2.4,w,.97)
  }
  function doors(f,w,y,h,cells){
-   const gap=w/cells
+   const start=pos.length,gap=w/cells
    // A recessed transom, sill and openwork shutters in every bay.
    box(f,dark,0,y+.08,0,w,h-.13,.1)
    for(let i=0;i<cells;i++){
@@ -140,6 +177,7 @@ export function pavilion(parent,colliders,{world,height}){
      for(let j=-1;j<=1;j++)box(f,lattice,x+j*gap*.235,y+h*.28,.089,.027,h*.56,.024)
    }
    for(const t of [.26,.4,.74,.84,.93])box(f,wood,0,y+h*t,.1,w,.055,.038)
+   bay(start,f,y,y+h+.12,w,.85)
  }
  // t runs inward from the drip edge. Each slope shares the adjoining
  // slope's hip curve, including the lift of the corner rafter.
@@ -152,7 +190,9 @@ export function pavilion(parent,colliders,{world,height}){
        face(tile,point(s,t),point(S,t),point(S,T),point(s,T),
            [s*half(t),t*depth,S*half(t),t*depth,S*half(T),T*depth,s*half(T),T*depth])
        if(!j){
+         const edge=pos.length
          beam(wood,point(s,0,-.123),point(S,0,-.123),.13,.146)
+         bay(edge,f,span-2,span+.18,0,.94)
          beam(ridge,point(s,0,-.025),point(S,0,-.025),.16,.078)
        }
      }
@@ -175,7 +215,9 @@ export function pavilion(parent,colliders,{world,height}){
  function pagoda(f){
    const k=tan(PI/8)
    block(f,0,0,6.15)
+   const foundation=pos.length
    octagon(f,-.33,6.12,2.12,ash)
+   bay(foundation,f,.305,2.08)
    octagon(f,.41,6.18,.27,stone)
    octagon(f,1.79,6.26,.27,stone)
    octagon(f,2.06,6.1,.09,ash)
@@ -193,8 +235,10 @@ export function pavilion(parent,colliders,{world,height}){
      for(const [y,h,r] of [[2.15,3.61,4.97],[7.73,3.15,3.74],[11.37,1.41,3.47]]){
        const row=shift(g,0,r)
        post(row,-k*r,y,h)
+       const lintel=pos.length
        box(row,dark,0,y+h-.12,0,2*k*r+.22,.21,.37)
        box(row,lattice,0,y+h-.26,0,2*k*r,.071,.22)
+       bay(lintel,row,y,y+h+.1,2*k*r,.92)
        if(h>2)doors(shift(g,0,3.38),2.71,y,h-.3,4)
        else for(let q=-4;q<=4;q++)box(row,wood,q*.29,12.13,0,.065,.46,.08)
        for(const s of [-1,1]){
@@ -303,14 +347,18 @@ export function pavilion(parent,colliders,{world,height}){
  function hall(f,w,d,h,bays,gate=false){
    const floor=gate?.58:.68,Y=floor+h,span=w/bays
    const a=w/2,b=d/2
+   const foundation=pos.length
    box(f,ash,0,-.42,0,w+.83,floor+.32,d+.82)
+   bay(foundation,f,.23,floor+1,w+.83)
    box(f,stone,0,floor-.1,0,w+.97,.1,d+.98,true)
    box(f,dark,0,Y-.31,0,w+.3,.36,d+.2)
    for(let j=0;j<bays;j++){
      const x=span*(j+.5)-a
      if(gate&&j===1)continue
+     const start=pos.length
      box(f,lime,x,floor,0,span-.02,h-.22,d-1.32)
      box(f,ash,x,floor,0,span,.32,d-1.26)
+     bay(start,shift(f,x,0),floor,Y-.08,span,.96)
      block(f,x,0,Math.min(span*.64,b+.25))
    }
    for(const side of [-1,1]){
@@ -321,12 +369,14 @@ export function pavilion(parent,colliders,{world,height}){
        if(j===bays)continue
        if(!gate||j!==1)doors(shift(g,x+span/2,-.655),span*(side>0?.87:.63),floor,h-.42,side>0?4:3)
      }
+     const lintel=pos.length
      box(g,wood,0,Y-.29,0,w+.39,.27,.24)
      box(g,lattice,0,Y-.16,.13,w+.32,.053,.032)
      const e=shift(f,side*a,0,side*PI/2)
      box(e,wood,0,Y-.26,0,d+.35,.32,.24)
      for(let j=-1;j<=1;j++)box(e,wood,j*(b-.69),floor,0,.12,h,.14)
      box(e,dark,0,floor+.24,0,d-1.24,.15,.093)
+     bay(lintel,g,floor,Y+.1,0,.94)
    }
    // Carved lintel and a pair of silk lanterns under the gate rafters.
    if(gate){
@@ -352,9 +402,11 @@ export function pavilion(parent,colliders,{world,height}){
    hipGable(f,Y+.09,a+.99,b+.92,h*.65)
  }
  function wall(f,w){
+   const start=pos.length
    box(f,lime,0,-.35,0,w,2.41,.43)
    box(f,ash,0,-.36,0,w,.99,.49)
    box(f,wood,0,2.05,0,w,.16,.56)
+   bay(start,f,.18,2.22,w)
    const n=ceil(w/2.1)
    for(let j=0;j<n;j++)block(f,w*((j+.5)/n-.5),0,.42)
    for(const s of [-1,1])slope(shift(f,0,s*.44,s>0?0:PI),2.15,.21,.44,()=>w/2,0,2,2)
@@ -424,6 +476,7 @@ export function pavilion(parent,colliders,{world,height}){
  for(const [key,values] of Object.entries({position:pos,color:rgb,finish})){
    geo.setAttribute(key,new THREE.Float32BufferAttribute(values,3))
  }
+ geo.setAttribute('shelter',new THREE.Int8BufferAttribute(shelter,4,true))
  geo.setIndex(indices)
  geo.computeVertexNormals()
  const mesh=new THREE.Mesh(geo,masonry())

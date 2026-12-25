@@ -29,8 +29,10 @@ class TestRenderer{
  constructor(config){this.shadowMap={};this.capabilities={isWebGL2:true};this.domElement=config.canvas}
  setPixelRatio(){}
  setSize(w,h){this.domElement.width=w;this.domElement.height=h}
- setRenderTarget(){}
+ setRenderTarget(target){this.target=target}
+ getRenderTarget(){return this.target||null}
  render(scene,camera){
+   if(scene.name==='Mingsha static depth')this.atlasPasses=(this.atlasPasses||0)+1
    assert(camera.projectionMatrix.elements.every(Number.isFinite))
    assert(camera.matrixWorld.elements.every(Number.isFinite))
  }
@@ -142,17 +144,54 @@ try{
  }
  assert.equal(g.w.field,ground)
  console.log('PASS all three scenic presets, camera clearance, zoom and field continuity')
+ const lighting=g.w.daylight,firstTexture=g.w.background,initialCamera=g.view.camera.position.clone()
+ assert(lighting.casters.children.length>=7)
+ assert.equal(g.view.gl.atlasPasses,1)
+ const syncLight=()=>{
+   const incoming=g.view.sun.position.clone().sub(g.view.sun.target.position).normalize()
+   assert(incoming.distanceTo(lighting.sun)<1e-6)
+   const lightUniforms=g.w.water.material.uniforms
+   assert.equal(lightUniforms.desertSun.value,lighting.sun)
+   assert.equal(lightUniforms.basinReady.value,1)
+   let count=0
+   g.model.root.traverse(o=>{
+     if(o.material?.envMap){assert.equal(o.material.envMap,g.w.background);count++}
+   })
+   assert(count>0)
+ }
+ syncLight()
+ for(const index of [1,2,0]){
+   if(index===2){g.dispatch('daylight');draw()}else tap('Digit4')
+   assert.equal(lighting.index,index);assert(g.view.aerial)
+   assert(g.view.camera.position.distanceTo(initialCamera)<1e-6)
+   assert((g.w.background===firstTexture)===(index===0))
+   syncLight()
+ }
+ draw(4);assert.equal(g.view.gl.atlasPasses,4)
+ assert.equal(g.mission.soil.total(),before)
+ console.log('PASS 3 daylight settings, static shadow reuse, vehicle and water synchronisation')
  tap('KeyO');assert(!g.view.aerial)
+ const lastRevision=lighting.revision
  tap('Space');draw(147);assert(g.s.load>.5)
+ assert(ground.revision>lastRevision)
+ assert(lighting.revision>lastRevision&&lighting.revision<=ground.revision)
+ assert(g.view.gl.atlasPasses>4&&g.view.gl.atlasPasses<=7)
+ const carried=g.s.load;tap('Digit4');syncLight()
+ assert(Math.abs(g.s.load-carried)<.002)
  hold('KeyD',65);draw(18);tap('Space');draw(110)
  assert(g.s.load<.001)
- tap('Tab');assert.equal(g.s.type,'dozer')
+ tap('Tab');assert.equal(g.s.type,'dozer');syncLight()
  assert.equal(ground,g.w.field)
  hold('KeyW',90);draw(60);tap('KeyR')
  assert(Math.abs(g.mission.soil.total()-before)<1e-6)
  const after=ground.sample(51,9.4)
  assert(Math.abs(after-ground.sample(51,9.4,ground.start))>.01)
- tap('KeyG');tap('KeyN')
+ let disposed=0
+ for(const t of [...lighting.maps,lighting.atlas])t.addEventListener('dispose',()=>disposed++)
+ tap('KeyG')
+ assert.equal(disposed,4);assert.equal(g.view.post.m.uniforms.desert.value,0)
+ tap('KeyN')
+ assert.equal(g.w.daylight.index,1)
  assert.equal(g.s.type,'dozer')
  assert(Math.abs(after-g.w.field.sample(51,9.4))<.01)
  tap('Escape');g.dispatch('again');draw(2)

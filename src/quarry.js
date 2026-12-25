@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {SandField,Earthwork} from './earth.js'
 import {Mission} from './mission.js'
-import {tex} from './natural.js'
+import {Daylight} from './daylight.js'
 import {duneHeight,subsoil,horizon,crescent} from './dunes.js'
 import {clamp} from './terrain.js'
 
@@ -13,16 +13,20 @@ export function quarry(){
  const group=new T.Group(),colliders=[]
  const field=new SandField({n:1344,dx:.1875,level:duneHeight,base:subsoil,dunes:true})
  group.add(field.mesh);horizon(group,field)
- const water=crescent(group,colliders,field)
+ const daylight=new Daylight()
+ const water=crescent(group,colliders,daylight)
+ daylight.addBlockers(group.children.filter(o=>o!==water))
+ daylight.addBlockers(field.tiles.map(tile=>tile.coarse))
+ daylight.bind(group)
  // A full-screen sky keeps the sun aligned to the key light. Reflections
  // use a separate, full resolution lat-long radiance texture.
  const sky=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
-   depthTest:false,depthWrite:false,uniforms:{env:{value:tex.dunes||null}},
+   depthTest:false,depthWrite:false,uniforms:daylight.uniforms,
    vertexShader:`varying vec3 ray;void main(){
      ray=vec3((position.xy+projectionMatrix[2].xy)/vec2(projectionMatrix[0].x,projectionMatrix[1].y),-1.)*mat3(viewMatrix);
      gl_Position=vec4(position.xy,.99998,1.);
    }`,
-   fragmentShader:`varying vec3 ray;uniform sampler2D env;
+   fragmentShader:`varying vec3 ray;uniform vec3 desertSun,skyTop,skyEdge,beam;
    float grain(vec2 v){
      vec3 p=fract(v.xyx*.1031);
      p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
@@ -34,23 +38,24 @@ export function quarry(){
    }
    void main(){
      vec3 d=normalize(ray);float h=max(0.,d.y);
-     float s=max(0.,dot(d,normalize(vec3(.58,.405,.80))));
-     vec2 st=vec2(.5+atan(d.z,d.x)*.159155,.58+asin(h)*.245);
-     vec3 air=mix(vec3(.63,.802,.89),vec3(.035,.288,.607),pow(smoothstep(-.088,.48,h),.365));
-     vec3 c=mix(air,texture2D(env,st).rgb,.1);
+     float s=max(0.,dot(d,desertSun));
+     float haze=1.-pow(h,.52);
+     vec3 c=mix(skyTop,skyEdge,haze*haze);
      vec2 a=d.xz*vec2(2.2,6.)/(h+.135);
      float wisps=vapor(a+.42*vapor(a*2.7))+.38*vapor(3.4*a)+.15*vapor(8.4*a);
-     c=mix(c,vec3(.91,.896,.866),.2*smoothstep(.78,1.38,wisps)*smoothstep(.005,.135,h));
-     c+=vec3(1.,.76,.46)*(.22*pow(s,9.)+.27*pow(s,180.)+2.7*pow(s,4100.));
+     c=mix(c,mix(skyEdge,beam*.2,.28),.255*smoothstep(.78,1.38,wisps)*smoothstep(.005,.135,h));
+     c+=beam*.203*(.24*pow(s,8.)+.45*pow(s,76.)+2.95*pow(s,2250.));
+     c+=beam*4.*smoothstep(.999964,.99998,s);
      gl_FragColor=vec4(c,1.);
      #include <colorspace_fragment>
    }`}))
  sky.renderOrder=-10;sky.frustumCulled=false;group.add(sky)
  const height=(x,z)=>abs(x)<=126&&abs(z)<=126?field.sample(x,z):duneHeight(x,z)
  return {group,field,height,limit:120,surface:()=> 'sand',colliders,
-   fogColor:0xe2d3be,background:tex.dunes,water,
+   fogColor:0xe2d3be,daylight,background:null,water,
    animate(t,s,camera){
      water.material.uniforms.clock.value=t
+     daylight.uniforms.rigPose.value.set(s.x,s.z,sin(s.yaw),cos(s.yaw))
      field.mesh.chooseDetail(camera.x,camera.y,camera.z,s.x,s.z)
    }}
 }
