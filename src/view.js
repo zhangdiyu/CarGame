@@ -48,11 +48,11 @@ function glow(type){
 }
 function post(){
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,2)
- const m=new T.ShaderMaterial({uniforms:{pixelAngle:{value:0},desert:{value:0},bloom:{value:null},sunUv:{value:new T.Vector3()},range:{value:248},forest:{value:0},src:{value:null},depthMap:{value:null},focus:{value:10},pixel:{value:new T.Vector2()},home:{value:0},luma:{value:1}},
+ const m=new T.ShaderMaterial({uniforms:{pixelAngle:{value:0},desert:{value:0},bloom:{value:null},sunUv:{value:new T.Vector3()},range:{value:248},clipStart:{value:.15},forest:{value:0},src:{value:null},depthMap:{value:null},focus:{value:10},pixel:{value:new T.Vector2()},home:{value:0},luma:{value:1}},
  vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
- fragmentShader:`varying vec2 v;uniform sampler2D src;uniform sampler2D depthMap;uniform vec2 pixel;uniform float home,luma,focus,range,forest,desert,pixelAngle;
+ fragmentShader:`varying vec2 v;uniform sampler2D src;uniform sampler2D depthMap;uniform vec2 pixel;uniform float home,luma,focus,range,clipStart,forest,desert,pixelAngle;
  uniform sampler2D bloom;uniform vec3 sunUv;
- float readZ(vec2 uv){return (.15*range)/(range-texture2D(depthMap,uv).r*(range-.15));}
+ float readZ(vec2 uv){return (clipStart*range)/(range-texture2D(depthMap,uv).r*(range-clipStart));}
  void main(){
  vec2 q=v-.5; float z=readZ(v);
  float depthBlur=smoothstep(.19,.81,abs(z-focus)/max(1.,z));
@@ -422,7 +422,13 @@ export class View{
      cam.position.y=max(cam.position.y,this.world.height(cam.position.x,cam.position.z)+2.6)
      fov=this.overlook.fov
    }
-   if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
+   // A longer near plane gives distant glazing and reliefs more depth
+   // precision on mobile GPUs. Preserve the close cabin view elsewhere.
+   const near=station?1.3:s.patrol?.48:.15
+   if(cam.fov!==fov||cam.near!==near){
+     cam.fov=fov;cam.near=near;cam.updateProjectionMatrix()
+     this.post.m.uniforms.clipStart.value=near
+   }
    this.post.m.uniforms.pixelAngle.value=.00412*Math.tan(fov*PI/360)
    this.focus.lerp(target,this.snap||home?1:1-Math.exp(-dt*12))
    if(!station)this.world.clearCamera?.(cam.position,this.focus,s)
