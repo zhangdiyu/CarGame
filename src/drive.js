@@ -34,7 +34,7 @@ export class Controls{
    this.dir=dir
    const k={lx,ly,rx,ry,x,y,right,up,step,rt:pad?.buttons[7]?.value||0,lt:pad?.buttons[6]?.value||0,brake:b(1)||h('ShiftLeft','ShiftRight'),ok:t('Enter','Space')||p(0),do:h('Space','Enter')||b(0),
    back:t('Escape')||p(1),pause:t('Escape','KeyP')||p(9),view:t('KeyC')||p(5),
-   help:t('KeyH')||p(8),horn:t('KeyX')||p(2),mode:t('KeyY')||p(3),swap:t('Tab')||p(2),overview:t('KeyO'),pit:t('KeyN')||p(11),
+   help:t('KeyH')||p(8),horn:t('KeyX')||p(2),mode:t('KeyY')||p(3),swap:t('Tab')||p(2),overview:t('KeyO'),scenic:t('Digit1')?1:t('Digit2')?2:t('Digit3')?3:0,pit:t('KeyN')||p(11),
    lights:t('KeyF')||p(4),reset:t('KeyR')||p(10),garage:t('KeyG'),assist:t('KeyT')||p(11),mute:t('KeyM'),free:t('KeyV'),
    lift:(+h('KeyK'))-(+h('KeyI')),twist:(+h('KeyL'))-(+h('KeyJ')),
    swing:(+h('KeyE'))-(+h('KeyQ')),reach:(+h('KeyU'))-(+h('KeyO'))}
@@ -107,7 +107,9 @@ export function move(s,k,world,dt,target,assist,event){
  let x=s.x+(sin(s.yaw)*s.speed+cos(s.yaw)*s.slip)*dt,z=s.z+(-cos(s.yaw)*s.speed+sin(s.yaw)*s.slip)*dt
  let impact=0
  for(let a of world.colliders){
-   let dx=x-a.x,dz=z-a.z,d=hypot(dx,dz),r=a.r+1.05
+   const dx=x-a.x,dz=z-a.z,r=a.r+1.05
+   if(abs(dx)>=r||abs(dz)>=r)continue
+   const d=hypot(dx,dz)
    if(d<r&&d>.00001){
      x=a.x+dx*r/d;z=a.z+dz*r/d
      impact=max(impact,-Math.sign(s.speed)*(sin(s.yaw)*dx-cos(s.yaw)*dz)/d)

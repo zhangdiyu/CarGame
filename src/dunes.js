@@ -1,76 +1,87 @@
-// The axes of the spring are rotated relative to the driving grid.
+// Site coordinates are metres along and across the spring. +v faces
+// the access road. The driving field is centred a little south of the lake.
 import * as T from 'three'
 import {Reflector} from 'three/addons/objects/Reflector.js'
-import {clamp,rng,put,box,bake,dispose} from './terrain.js'
+import {clamp,put} from './terrain.js'
 import {sandMaterial} from './earth.js'
+import {pavilion} from './pavilion.js'
+import {walks} from './walks.js'
+import {visitors} from './visitors.js'
+import {oasis} from './oasis.js'
 
 const {cos,sin,sqrt,abs,min,max,hypot,PI,pow}=Math
-const ca=cos(.91),sa=sin(.91),waterLevel=-.28
-const world=(u,v)=>[ca*u+sa*v-32,-sa*u+ca*v-9]
-function bank(u,side){
- const t=u/21
- return 10.4*t*t-4.4+side*5.6*pow(max(0,1-t*t),.79)
+const waterLevel=-.32
+export const world=(u,v)=>[u-10,v-40]
+export function bank(u,side){
+ const t=u/50
+ return 25*t*t-12+1.55*t+side*12.5*pow(max(0,1-t*t),.7)
 }
-// Distance to a continuous curved polyline, including the two end caps.
-// Projecting on the nearest segment prevents vertical steps at either horn.
+// Euclidean shore distance remains continuous at the pointed ends.
+// Bin the shoreline by u so only a short window needs projecting.
 const banks=[]
-for(const side of [-1,1])for(let i=0;i<40;i++){
- const a=-21+i*1.05,b=bank(a,side),du=1.05,dv=bank(a+du,side)-b
- banks.push([a,b,du,dv,1/(du*du+dv*dv)])
+for(let i=0;i<100;i++)for(const side of [-1,1]){
+ const u=i-50,v=bank(u,side),dv=bank(u+1,side)-v
+ banks.push([u,v,dv,1/(1+dv*dv)])
 }
-function shore(u,v){
- if(abs(u)>140||abs(v)>140)return hypot(u,v)-22
- let best=1e5
- for(let i=0;i<banks.length;i++){
-   const p=banks[i],x=u-p[0],z=v-p[1],t=clamp((x*p[2]+z*p[3])*p[4])
-   best=min(best,(x-t*p[2])**2+(z-t*p[3])**2)
+function poolBed(u,v){
+ if(abs(u)>52||v< -27||v>17)return .12
+ const inside=abs(u)<50&&v>bank(u,-1)&&v<bank(u,1)
+ let d=inside?14:2,best=d*d
+ for(let i=2*max(0,Math.floor(u+50-d)),n=2*min(100,Math.ceil(u+50+d));i<n;i++){
+   const p=banks[i],x=u-p[0],z=v-p[1],t=clamp((x+z*p[2])*p[3])
+   best=min(best,(x-t)**2+(z-t*p[2])**2)
  }
- return abs(u)<21&&v>bank(u,-1)&&v<bank(u,1)?-sqrt(best):sqrt(best)
+ return waterLevel+min(.44,(inside?-.4:.275)*sqrt(best))
 }
-function campus(u,v){
- const a=abs(u+24.6)-8,b=abs(v-5)-10
- return hypot(max(0,a),max(0,b))+min(0,max(a,b))
-}
-function basin(u,v){
- return waterLevel+min(.285,max(-1.64,.28*shore(u,v)))
-}
-export function subsoil(x,z){
- const u=(x+32)*ca-(z+9)*sa,v=(x+32)*sa+(z+9)*ca
- const d=min(shore(u,v)-1.1,campus(u,v))
- return d>4?-3:basin(u,v)-min(3.005,max(0,d)*.81)
-}
-// Long asymmetric slopes joined at curving slip faces. Round the interdune
-// valleys without rounding off the knife edges on top.
 const valley=(a,b,r)=>max(a,b)+max(0,r-abs(a-b))**2/(4*r)
 const slip=(d,wind,lee)=>d>0?wind*d:-lee*d
-export function duneHeight(x,z){
- const u=(x+32)*ca-(z+9)*sa,v=(x+32)*sa+(z+9)*ca
- const shoreDist=shore(u,v),buffer=min(shoreDist-1.4,campus(u,v))
- if(buffer<=0)return basin(u,v)
- const front=14.78-.289*hypot(x-15,.5)-slip(z+10.65-2.65*sin(x*.074),.47,.537)
- const east=21.6-.162*hypot(z+14,4)-slip(x-52-8.1*sin(.05*z),.536,.387)
- const south=16.7-.10*hypot(x+10,5)-slip(z-52+7*sin(.048*x-.75),.36,.50)
- const north=24.1-.133*hypot(x+14,6)-slip(z+68-10.6*sin(.039*x+.25),.431,.55)
- const west=22.8-.145*hypot(z+12,4)-slip(x+84+8.7*cos(z*.047),.41,.56)
- let h=valley(valley(front,east,3.8),valley(south,west,3.7),3.5)
- h=valley(h,north,4.7)
- if(hypot(x,z)>78){
-   // Several successively taller, differently oriented dune belts.
-   const t=x*.79-z*.61,q=x*.61+z*.79,d=hypot(x,z)
-   const a=sin(.033*t+.73*sin(.023*q)),b=sin(.024*q+.44*sin(.023*t)+1.3)
-   const distant=35+13*cos(.024*t-.012*q)+7*sin(.037*q)-26*abs(a+.16*b)
-   const ridges=27+12*sin(.023*t-.013*q)-23*abs(b+.14*a)
-   h=valley(h,-valley(-.458*(d-94),-valley(distant,ridges,8),9),6)
+// A long sinuous primary ridge and interlocking spurs. The abrupt change
+// in gradient at each crest is preserved. Only the troughs are smoothed.
+const crestV=u=>-167+15*sin(.014*u+.3)+5*sin(.028*u-1.09)
+const roadU=v=>-34+.18*(v-43)+3*sin((v-43)*.043)
+export function subsoil(x,z){
+ const u=x+10,v=z+40
+ if(u>=-57&&u<=55&&v>=-32&&v<=45){
+   const a=clamp(u,-50,50)
+   if((u>=-55&&v>=bank(a,-1)-5.5&&v<=bank(a,1)+6.5)||
+      (u<=-13&&v>=9)||(u>=-16&&u<=24&&v>=4&&v<=29))return duneHeight(x,z)
  }
- // Broad, smooth transition from dune toe to the spring. The ellipse
- // influences only the low basin and does not limit the adjacent crests.
- const bowl=hypot((u+4)*.79,1.03*v)-16.3
- h=-valley(-h,-(.567*bowl),3.4)
- h=-valley(-h,-(.56*buffer-.63),3.82)
- const sand=.014*sin(x*.51)*cos(z*.52)+.005*sin(x*1.37+z*.81)
- const t=clamp(buffer/1.68)
- const ground=valley(sand+clamp(buffer/7)*.055*sin(.13*x)*sin(.17*z),h,.54)
- return .005+(ground-.005)*t*t*(3-2*t)
+ if(v>42&&abs(u-roadU(v))<3.2)return duneHeight(x,z)
+ return -3
+}
+export function duneHeight(x,z,base){
+ if(base!=null&&base!==-3)return base
+ const u=x+10,v=z+40
+ if(abs(u)<52&&v>=-27&&v<=17&&v>bank(u,-1)-5)return poolBed(u,v)
+ if(u>=-57&&u<=-13&&v>=9&&v<=45)return .12
+ const dx=x-51
+ const shoulder=24.38-.289*hypot(dx-15,.5)-slip(z+10.65-2.65*sin(dx*.074),.47,.537)
+ const gap=hypot(.94*(u-19),1.07*(v+4))-37
+ const saddle=9.6-.2*(hypot(dx,6)-6)-.24*(hypot(v-52.55,7)-7)
+ const spur=-valley(-valley(saddle,shoulder,.83),-(.509*gap),6.5)
+ const east=47-.086*hypot(v+17,10)-slip(u-145-13*sin((v-10)*.017),.33,.545)
+ const south=41.6-.071*hypot(u+10,9)-slip(v-155+14*cos(.017*u+.73),.36,.508)
+ const west=46.3-.087*hypot(v-46,6)-slip(u+164-15*sin(.016*v+.14),.522,.383)
+ const north=59+5.4*sin(.017*u+.2)+3.55*sin(.031*u-.13)-slip(v-crestV(u),.531,.396)
+ let h=valley(valley(spur,east,5.1),valley(south,west,7.4),6.5)
+ h=valley(h,north,8.5)
+ const d=max(abs(u),abs(v))
+ if(d>128){
+   const a=u*.79-v*.61,b=u*.61+v*.79
+   const c=sin(.0115*a+.62*sin(.013*b)),e=sin(.009*b+.65*sin(.015*a)+1.3)
+   const high=76+17*cos(.012*a-.004*b)+9*sin(.018*b)-49*hypot(c+.16*e,.16)
+   const cross=68+15*sin(.009*a-.006*b)-43*hypot(e+.14*c,.17)
+   const far=valley(high,cross,13)
+   h=valley(h,-valley(-.423*(hypot(u,v)-200),-far,17),12)
+ }
+ // A level, continuous alluvial floor under the lake and buildings.
+ // The modest secondary apron rises immediately ahead of the machine.
+ const edge=max(abs(u+2)-55,abs(v-7)-37)
+ const open=clamp(edge*.18)
+ const gravel=(.018*sin(x*.51)*cos(z*.52)+.005*sin(x*1.37+z*.81)+.062*sin(.13*x)*sin(.17*z))*open
+ const bowl=hypot(.72*u,v+1)-37
+ h=-valley(-h,-(.484*bowl),9.3)
+ return .12+valley(gravel,h,.82)
 }
 // Sample the same analytic terrain at increasing distances. The first row
 // is welded to every vertex of the physical bed, with no vertical skirt.
@@ -78,13 +89,26 @@ export function horizon(group,field){
  const n=field.n,size=n*field.dx*.5
  const p=[],uv=[],c=[],ix=[]
  let lastCount=0,lastStart=0
- for(let j=0;j<194;j++){
-   const r=size+j*.318+j*j*.0099
-   const count=n/(j<4?1:j<19?2:j<52?4:8)
+ for(let j=0;j<258;j++){
+   const r=size+j*.24+j*j*.0141
+   const count=n/(j<5?1:j<27?2:j<81?4:8)
    const first=p.length/3
    for(let k=0;k<4;k++)for(let i=0;i<count;i++){
-     const l=(2*i/count-1)*r
-     const x=[l,r,-l,-r][k],z=[-r,l,r,-l][k]
+     // Route one row exactly along the primary crest. Concentrating
+     // vertices on both sides avoids stair-stepping its skyline.
+     const a=2*i/count-1
+     let radius=r
+     if(!k&&abs(a)<.95&&r<380){
+       const peak=size+64*.24+64*64*.0141
+       let at=peak
+       for(let j=0;j<6;j++)at=40-crestV(a*at+10)
+       const dr=r-peak
+       const pinned=dr<0?at-(at-size)*pow(-dr/(peak-size),1.61):at+dr*(1-Math.exp(-dr*.019))
+       const fade=clamp((.95-abs(a))/.34)*clamp((380-r)/97)
+       radius+=(pinned-r)*fade*fade*(3-2*fade)
+     }
+     const l=a*radius
+     const x=[l,r,-l,-r][k],z=[-radius,l,r,-l][k]
      const h=duneHeight(x,z)
      p.push(x,h,z);uv.push(x*.74,z*.74);c.push(.97,.97,.97)
    }
@@ -101,6 +125,14 @@ export function horizon(group,field){
  const g=new T.BufferGeometry()
  for(const [k,array,n] of [['position',p,3],['uv',uv,2],['color',c,3]])g.setAttribute(k,new T.Float32BufferAttribute(array,n))
  g.setIndex(ix);g.computeVertexNormals()
+ // Use the same central differences on each side of the simulation seam.
+ const normal=g.getAttribute('normal'),eps=field.dx
+ const nrm=new T.Vector3()
+ for(let k=0;k<n*4;k++){
+   const x=p[k*3],z=p[k*3+2]
+   nrm.set(duneHeight(x-eps,z)-duneHeight(x+eps,z),2*eps,duneHeight(x,z-eps)-duneHeight(x,z+eps)).normalize()
+   normal.setXYZ(k,nrm.x,nrm.y,nrm.z)
+ }
  const mesh=put(group,new T.Mesh(g,sandMaterial(undefined,true)));mesh.name='Distant dune ridges'
  mesh.receiveShadow=true
 }
@@ -109,8 +141,8 @@ export function horizon(group,field){
 // edges coincide with the height field's waterline even at the tapered tips.
 function spring(root){
  const p=[],t=[],ix=[]
- for(let i=0;i<=200;i++){
-   const u=42*i/200-21
+ for(let i=0;i<=400;i++){
+   const u=100*i/400-50
    for(let j=0;j<=8;j++){
      const v=bank(u,j/4-1),[x,z]=world(u,v),k=i*9+j
      p.push(x,-z,0);t.push(u,v)
@@ -141,17 +173,19 @@ function spring(root){
      varying vec2 lake;
      void main(){
        vec3 eye=normalize(cameraPosition-at);
-       float x=lake.x/21.;
-       float depth=5.6*pow(max(0.,1.-x*x),.79)-abs(lake.y+4.4-10.4*x*x);
+       float x=lake.x/50.;
+       float depth=12.5*pow(max(0.,1.-x*x),.7)-abs(lake.y+12.-25.*x*x-1.55*x);
+       float detail=1.-smoothstep(.09,.46,length(fwidth(at.xz)));
+       float swell=sin(2.8*at.z+.67*at.x+sin(.45*at.x)+.9*clock);
        float wave=sin(31.*at.z+2.*sin(2.2*at.x+.81*clock)+3.4*clock);
        float wind=sin(dot(at.xz,vec2(8.7,13.1))+1.5*clock+1.2*wave);
-       vec3 N=normalize(vec3(.021*wind,1.,.023*wave+.015*wind));
-       float fresnel=.12+.58*pow(1.-max(0.,dot(eye,N)),3.);
-       vec2 q=projected.xy/max(.001,projected.w)+N.xz*.19;
+       vec3 N=normalize(vec3(.013*wind,1.,.009*swell+detail*(.021*wave+.011*wind)));
+       float fresnel=.04+.42*pow(1.-clamp(dot(eye,N),0.,1.),4.);
+       vec2 q=projected.xy/max(.001,projected.w)+N.xz*(.059+.083*detail);
        vec3 mirrored=mix(vec3(.26,.39,.44),texture2D(tDiffuse,clamp(q,.001,.999)).rgb,reflections);
-       vec3 body=mix(vec3(.23,.20,.11),vec3(.023,.098,.09),smoothstep(.03,1.63,depth));
-       vec3 col=mix(body,mirrored,fresnel);
-       col+=vec3(2.6,2.2,1.5)*pow(max(0.,dot(reflect(-eye,N),normalize(vec3(-.92,.43,.32)))),780.);
+       vec3 body=mix(vec3(.196,.19,.073),vec3(.016,.115,.103),smoothstep(.02,3.7,depth));
+       vec3 col=mix(body*(1.+.025*swell),mirrored,fresnel);
+       col+=vec3(2.6,2.2,1.5)*pow(max(0.,dot(reflect(-eye,N),normalize(vec3(.58,.405,.80)))),780.);
        gl_FragColor=vec4(col,1.);
        #include <colorspace_fragment>
      }`}
@@ -171,168 +205,50 @@ function spring(root){
  return m
 }
 
-// Sweep each roof out from a short ridge to an upswept eave. The hip,
-// ridge caps and daylight between successive roofs read from the shore.
-function buildings(parent,colliders){
- const site=new T.Group(),ash=0x65584a,tile=0x48413c,wall=0xbda27f,timber=0x602b1b,trim=0x49332a
- const rod=(x,y,z,r,h,color)=>put(site,new T.Mesh(new T.CylinderGeometry(r*.86,r,h,8),new T.MeshStandardMaterial({color})),x,y,z)
- function roof(x,y,z,w,d,rise){
-   const a=w/2,b=d/2,r=max(.01,a-b*.9)
-   const surface=(side,l,t)=>{
-     const edge=.22*pow(abs(l),4)*(d/4)
-     const h=y+rise*(1-t)**1.72+edge*t*t
-     if(side<2)return [x+l*(r+(a-r)*t),h,z+(side?1:-1)*b*t]
-     return [x+(side===2?-1:1)*(r+(a-r)*t),h,z+l*b*t]
-   }
-   const p=[],ix=[]
-   for(let side=0;side<4;side++)for(let i=0;i<=20;i++)for(let j=0;j<=8;j++){
-     const l=i*.1-1,t=j/8,k=p.length/3
-     p.push(...surface(side,l,t))
-     if(i&&j){
-       if(side===0||side===3)ix.push(k-10,k-1,k-9,k-1,k,k-9)
-       else ix.push(k-10,k-9,k-1,k-1,k-9,k)
-     }
-   }
-   const g=new T.BufferGeometry()
-   g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix);g.computeVertexNormals()
-   put(site,new T.Mesh(g,new T.MeshStandardMaterial({color:tile})))
-   box(site,ash,x,y+rise+.06,z,2*r+.4,.155,.17)
-   for(const s of [-1,1]){
-     rod(x+s*(r+.12),y+rise+.155,z,.068,.27,ash)
-     for(let j=0;j<8;j++){
-       const v=new T.Vector3(...surface(1,s,j/8)),u=new T.Vector3(...surface(1,s,(j+1)/8))
-       for(const sign of [1,-1]){
-         const p=box(site,ash,(v.x+u.x)/2,(v.y+u.y)/2,z+sign*((v.z+u.z)/2-z),.11,.105,v.distanceTo(u)+.03)
-         p.lookAt(u.x,u.y,z+sign*(u.z-z))
-       }
-     }
-   }
- }
- function hall(x,z,w,d,height,floors=1){
-   const [X,Z]=world(x,z)
-   colliders.push({x:X,z:Z,r:max(w,d)*.46})
-   box(site,0x9f896d,x,.18,z,w+1.52,.42,d+1.52)
-   let y=.39
-   for(let i=0;i<floors;i++){
-     const h=i?height*.77:height,a=w*.5,b=d*.5
-     box(site,i?trim:wall,x,y+h*.46,z,w-.43,h*.92,d-.4)
-     for(const side of [-1,1]){
-       for(let k=0;k<=4;k++){
-         rod(x+a*(k*.5-1),y+h*.5,z+side*b,.078,h,timber)
-         if(k<4){
-           const X=x+a*(k*.5-.75),Z=z+side*(b-.185)
-           box(site,trim,X,y+h*.47,Z,w*.203,h*.71,.064)
-           for(let n=-1;n<=1;n++)box(site,0x281f1a,X+n*.055*w,y+h*.55,Z+side*.054,w*.044,h*.41,.053)
-         }
-       }
-       box(site,timber,x,y+h*.88,z+side*b,w+.43,.15,.15)
-       box(site,trim,x+side*a,y+h*.45,z,.15,h*.9,d*.18)
-       box(site,ash,x,y+h-.09,z+side*(b+.55),w+1.19,.105,.16)
-     }
-     box(site,timber,x,y+h-.18,z,w+1.03,.29,d+1.03)
-     roof(x,y+h,z,w+1.94,d+1.94,i===floors-1?h*.64:h*.44)
-     y+=h+.63;w*=.84;d*=.84
-   }
-   if(floors>1){
-     rod(x,y+.99,z,.059,2.52,0x9a7547)
-     for(let j=0;j<5;j++)rod(x,y+.85+j*.175,z,.2-j*.028,.076,ash)
-   }
- }
- hall(-25.6,1.1,4.75,4.4,2.65,3)
- hall(-26.3,8.5,6.84,3.85,2.37)
- hall(-20,12,4.64,3.32,2.14)
- hall(-30.4,3.15,2.92,2.95,2.07)
- // Timber boardwalk from the courtyard, flanked by a low rope railing.
- for(let k=0;k<101;k++){
-   const t=k*.243,v=14.63+t*.16+.33*sin(t*.32),u=-23.1+t*.87
-   const [x,z]=world(u,v),h=duneHeight(x,z)
-   box(site,k%2?0xab815c:0xa37c57,u,h+.063,v,.203,.082,1.37)
-   if(k%7===0)for(const side of [-1,1])rod(u,h+.35,v+side*.67,.04,.74,ash)
- }
- const model=bake(site)
- model.name='Pavilion and courtyard';model.castShadow=model.receiveShadow=true
- model.material.side=T.DoubleSide;model.position.set(-32,0,-9);model.rotation.y=.91
- parent.add(model);dispose(site)
-}
 
-// Irregular willow canopies built from sprays of narrow hanging leaflets.
-// All geometry uses world coordinates and a single vegetation draw call.
-function oasis(parent,colliders){
- const rng01=rng(8217),p=[],col=[],tri=[],c=new T.Color()
- function vertex(x,y,z,k){p.push(x,y,z);col.push(c.r*k,c.g*k,c.b*k)}
- function blade(x,y,z,w,dx,h,dz,a){
-   const i=p.length/3,s=sin(a)*w,t=cos(a)*w
-   vertex(x-s,y,z-t,.49);vertex(x+s,y,z+t,.62)
-   vertex(x+dx*.4-s*.78,y+h*.64,z+dz*.4-t*.78,.94)
-   vertex(x+dx*.4+s*.78,y+h*.64,z+dz*.4+t*.78,1.12)
-   vertex(x+dx,y+h,z+dz,1.28)
-   tri.push(i,i+2,i+1,i+1,i+2,i+3,i+2,i+4,i+3)
- }
- for(let i=0;i<3700;i++){
-   const u=rng01()*41.95-20.975,side=rng01()<.5?1:-1
-   if(sin(u*.56+side)+sin(u*.85-.6)>.87)continue
-   const v=bank(u,side)+side*(rng01()**2*1.07-.13),[x,z]=world(u,v)
-   const h=duneHeight(x,z)-.05,s=(.36+.69*rng01())*(.83+.35*sin(.73*u+side))
-   c.setHex([0x81924a,0x858746,0x617338,0x697a3b,0x9a914f][i%5])
-   for(let j=0;j<4;j++){
-     const a=rng01()*PI*2,k=rng01()*.34
-     blade(x,h,z,.024+.018*rng01(),cos(a)*k,s*(.51+.5*rng01()),sin(a)*k,a+.8)
+// Keep the oasis grounded even when the moving 38 m shadow camera follows
+// a distant vehicle. Project static canopy and roof triangles once onto
+// the flat shore, in field cells. The live close-range shadow adds detail.
+function bankShade(f,buildings){
+ const row=f.n+1,shade=f.shade=new Uint8Array(row*row),p=new T.Vector3()
+ for(const mesh of buildings){
+   mesh.updateMatrixWorld(true)
+   const pos=mesh.geometry.attributes.position,ix=mesh.geometry.index.array
+   const x=new Float32Array(pos.count),z=new Float32Array(pos.count)
+   for(let k=0;k<pos.count;k++){
+     p.fromBufferAttribute(pos,k).applyMatrix4(mesh.matrixWorld)
+     const rise=max(0,p.y-.12)/.405
+     x[k]=(p.x-f.x-.58*rise)/f.dx
+     z[k]=(p.z-f.z-.8*rise)/f.dx
    }
- }
- const trunks=new T.Group()
- function tree(u,v,h){
-   const [x,z]=world(u,v),y=duneHeight(x,z)
-   colliders.push({x,z,r:.14})
-   const limb=(a,b,w)=>{
-     const g=new T.CylinderGeometry(.48*w,w,a.distanceTo(b),6)
-     const m=put(trunks,new T.Mesh(g,new T.MeshStandardMaterial({color:0x564430})))
-     m.position.lerpVectors(a,b,.5);m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),b.clone().sub(a).normalize())
-   }
-   const fork=new T.Vector3(x,y+h*.47,z)
-   limb(new T.Vector3(x,y-.16,z),fork,.032*h)
-   for(let i=0;i<15;i++){
-     const a=i*2.4,l=h*.28*sqrt(rng01()),top=y+h*(.71+.33*rng01())-l*.62
-     const X=x+l*cos(a),Z=z+l*sin(a)
-     limb(fork,new T.Vector3(X,top,Z),.011*h)
-     for(let j=0;j<72;j++){
-       const b=rng01()*PI*2,r=sqrt(rng01())*h*.145,Y=top+h*.093*rng01()-r*.58
-       c.setHex([0x697b35,0x556932,0x81924a,0x8f994d,0x61773c][j%5]).multiplyScalar(.68+rng01()*.58)
-       blade(X+r*cos(b),Y,Z+r*sin(b),(.012+rng01()*.011)*h,.054*h*cos(b),-h*(.052+rng01()*.16),.051*h*sin(b),b+1.24)
+   const amount=mesh.material.map?78:98
+   for(let k=0;k<ix.length;k+=3){
+     const a=ix[k],b=ix[k+1],c=ix[k+2]
+     const l=max(1,Math.ceil(min(x[a],x[b],x[c]))),r=min(f.n-1,max(x[a],x[b],x[c]))
+     const t=max(1,Math.ceil(min(z[a],z[b],z[c]))),d=min(f.n-1,max(z[a],z[b],z[c]))
+     if(l>r||t>d)continue
+     const u=x[b]-x[a],v=z[b]-z[a],s=x[c]-x[a],w=z[c]-z[a],area=u*w-v*s
+     if(abs(area)<.0001)continue
+     for(let j=t;j<=d;j++)for(let i=l;i<=r;i++){
+       const q=i-x[a],y=j-z[a],m=(q*w-y*s)/area,n=(u*y-v*q)/area
+       if(m>=0&&n>=0&&m+n<=1)shade[j*row+i]=max(amount,shade[j*row+i])
      }
    }
  }
- // Scrub under the canopy and a broken fringe of sage.
- for(let i=0;i<4300;i++){
-   const u=rng01()*16-16,v=bank(u,1)+.44+rng01()*4.53
-   const [x,z]=world(u,v),y=duneHeight(x,z)-.03
-   const a=rng01()*PI*2,r=.22+.29*rng01()
-   c.setHex([0x727a39,0x5f7134,0x768849,0x4d6433][i%4])
-   blade(x,y,z,.054,cos(a)*r,.35+.32*rng01(),sin(a)*r,a+.8)
- }
- for(let i=0;i<21;i++){
-   const u=-15+i*.738+rng01()*.55
-   tree(u,bank(u,1)+1.43+rng01()*2.27,1.66+2.18*rng01())
- }
- for(let i=0;i<11;i++){
-   const u=-16+i*1.28
-   tree(u,bank(u,-1)-1.36-rng01()*1.5,2.15+rng01()*1.6)
- }
- const mesh=bake(trunks)
- mesh.castShadow=mesh.receiveShadow=true;parent.add(mesh);dispose(trunks)
- const g=new T.BufferGeometry()
- g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3))
- g.setIndex(tri);g.computeVertexNormals()
- const m=put(parent,new T.Mesh(g,new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:.91})))
- m.name='Willows and reeds';m.castShadow=m.receiveShadow=true
+ f.dirty=[0,0,Math.ceil((47-f.x)/f.dx),Math.ceil((8-f.z)/f.dx)]
+ f.flush()
 }
-export function crescent(group,colliders){
- for(let i=-21;i<=21;i+=.7){
-   const mid=bank(i,0),w=bank(i,1)-mid
-   for(let j=-1;j<=1;j+=.5){
-     const [x,z]=world(i,mid+j*w)
-     colliders.push({x,z,r:.12})
-   }
+export function crescent(group,colliders,field){
+ for(let i=0;i<=200;i++)for(const side of [-1,1]){
+   const u=.5*i-50,[x,z]=world(u,bank(u,side))
+   colliders.push({x,z,r:.24})
  }
- buildings(group,colliders);oasis(group,colliders)
+ const site={world,bank,roadU,height:(u,v)=>duneHeight(u-10,v-40),crest:u=>[u,crestV(u)]}
+ const start=group.children.length
+ pavilion(group,colliders,site)
+ oasis(group,colliders,site)
+ bankShade(field,group.children.slice(start))
+ walks(group,colliders,site)
+ visitors(group,site,colliders)
  return spring(group)
 }

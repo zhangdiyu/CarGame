@@ -222,7 +222,7 @@ function paintHud(){
    html('job','<b>鸣沙山 · 月牙泉</b> '+names[type]+' <span class="counter">'+amount+'</span>')
    html('extra',action+' <em>'+Math.round(Math.abs(s.speed)*3.6)+' km/h</em>')
    html('tip',dig?(s.auto?'液压臂作业中':s.work?(mission.got?'A / D 回转 · 空格卸沙':'空格试挖 · 方向键行走'):'WASD 行驶 · Y 作业'):'WASD 行驶 · I K 升降 · J L 偏转')
-   if(view.aerial)html('tip','月牙泉全景 · O 返回车辆')
+   if(view.aerial)html('tip','拖动环视 · 滚轮缩放 · 1 泉景  2 沙脊  3 月泉阁 · O 返回')
    else if(pad())html('tip',dig?(s.work?'双杆操作 · Y 行驶':'左杆转向 · Y 作业'):'右杆调节铲刀')
    $('tip').hidden=false;$('pin').hidden=true;hudOps();return
  }
@@ -252,7 +252,7 @@ function assist(){data.assist=!data.assist;save();setToast(data.assist?'小手�
 function overview(){
  if(!s?.sandbox)return
  view.aerial=!view.aerial;view.snap=true;view.orbit=null
- setToast(view.aerial?'月牙泉 · 按 O 返回作业':'已返回车辆',1.8)
+ setToast(view.aerial?'月牙泉 · 拖动环视，滚轮缩放':'已返回车辆',1.8)
 }
 function changeView(){
  if(view.aerial){overview();return}
@@ -278,6 +278,10 @@ function drive(k,dt){
  if(k.garage){garage();return}
  if(k.help){openPanel('help');return}
  if(s.sandbox&&k.overview){overview();return}
+ if(s.sandbox&&k.scenic){
+   view.aerial=true;view.orbit=null;view.setScenic(k.scenic)
+   setToast(['','月牙泉全景','鸣沙山 · 沙脊','月泉阁 · 隔水远望'][k.scenic],1.8);return
+ }
  if(s.sandbox&&k.swap){view.aerial=false;swapTool();return}
  if(s.work?k.workCam:k.view)changeView()
  if(k.reset)reset()
@@ -361,7 +365,7 @@ function drawPanel(){
    content=`<div class="hero"><div class="medal">${[0,1,2].map(i=>'<span style="color:'+(i<stars?'#ffbc22':'#ded8bf')+'">'+icon('star',52)+'</span>').join('')}</div><h2>${['送到啦！','巡逻完成！','花儿开啦！','大力士！','装满啦！','快递到啦！','小鸭到家啦！','道路畅通！','火灭啦！','星光点亮啦！','装车高手！','邮件送到啦！'][index]}</h2><p class="subtle">${mission.coins.length?'收集松果 '+mission.found+' / 3　':''}已完成 ${Object.keys(data.stars).length} / ${levels.length} 关</p></div><div class="menus">${buttons}</div>`
  }else{
   let rows=[['鸣沙山 / 场内换车','R3 / X','N / Tab'],['前进 / 倒车','RT / LT','W / S'],['转向','左摇杆','A / D'],['刹车','B','Shift'],['鸣笛 / 找彩蛋','X','X'],['换镜头','RB','C'],['警笛和警灯','LB','F'],['喷水 / 升降铲刀','A','空格'],['调铲刀高度和角度','右摇杆','I K / J L'],['挖机行驶 / 作业','Y','Y'],['自动挖沙 / 卸沙','A','空格'],['回转 / 斗杆','左杆','A D / W S'],['动臂 / 铲斗','右杆','I K / J L'],['左履带前 / 后','LT / LB','Q / Z'],['右履带前 / 后','RT / RB','E / C'],['归位 / 暂停','L3 / Start','R / Esc'],['小手辅助','R3','T']]
-  content=title('操作指南')+`<p class="subtle">在车库按 N 进鸣沙山，Tab 换车，O 航拍月牙泉，鼠标拖动环视，滚轮缩放。车库用 ↑ ↓ 换车种，← → 换车型，Y 选关，X 自由玩，手柄 B 或键盘 G 看图鉴。救护车按 R 或 L3 切换系列。拖动车身可旋转。<br>${pad()?'手柄已连接':'连上手柄后按任意键唤醒'}。驾驶时也能直接推左摇杆前进。</p><div class="guide">${rows.map(([a,b,c])=>`<div><span>${a}</span><strong>${b} <small>${c}</small></strong></div>`).join('')}</div><p class="subtle">小手辅助会帮忙跟路和停在喷水点。挖机 ISO 作业时，左杆上推伸斗杆，右杆下拉抬臂、向左收斗。方向键联动履带，按 R3 或 V 进入驾驶室，再按切换俯视、侧面和全景。按 A 或空格辅助挖沙，再按一次卸车。<br>收集 3 颗松果拿满星。自由玩没有自动转向和结算，想玩多久都行。</p><div class="ctrl">${buttons}</div>`
+  content=title('操作指南')+`<p class="subtle">在车库按 N 进鸣沙山，Tab 换车，O 航拍月牙泉，按 1 / 2 / 3 看泉景、沙脊或月泉阁，鼠标拖动环视，滚轮缩放。车库用 ↑ ↓ 换车种，← → 换车型，Y 选关，X 自由玩，手柄 B 或键盘 G 看图鉴。救护车按 R 或 L3 切换系列。拖动车身可旋转。<br>${pad()?'手柄已连接':'连上手柄后按任意键唤醒'}。驾驶时也能直接推左摇杆前进。</p><div class="guide">${rows.map(([a,b,c])=>`<div><span>${a}</span><strong>${b} <small>${c}</small></strong></div>`).join('')}</div><p class="subtle">小手辅助会帮忙跟路和停在喷水点。挖机 ISO 作业时，左杆上推伸斗杆，右杆下拉抬臂、向左收斗。方向键联动履带，按 R3 或 V 进入驾驶室，再按切换俯视、侧面和全景。按 A 或空格辅助挖沙，再按一次卸车。<br>收集 3 颗松果拿满星。自由玩没有自动转向和结算，想玩多久都行。</p><div class="ctrl">${buttons}</div>`
  }
  html('dialog',content)
  if(panel==='scenes'||panel==='album')dialog.querySelector('.chosen')?.scrollIntoView({block:'nearest'})
@@ -441,7 +445,10 @@ function init(){
    audio.unlock()
    if(e.target.closest('[data-act="action"]'))wantsAction=true
    if(e.target===$('world')&&s?.sandbox&&!panel){
-     if(view.aerial)overview()
+     if(view.aerial){
+       drag={pit:true,scenic:true,x:e.clientX,y:e.clientY};e.target.setPointerCapture(e.pointerId)
+       return
+     }
      const a=view.orbit??{yaw:s.camYaw-(s.work?.83:.4),pitch:s.work?.53:.38,r:8.9}
      view.orbit=a;drag={pit:true,x:e.clientX,y:e.clientY};e.target.setPointerCapture(e.pointerId)
    }
@@ -452,7 +459,11 @@ function init(){
  window.addEventListener('pointermove',e=>{
    if(!drag)return
    if(drag.pit){
-     if(view.orbit){
+     if(drag.scenic&&view.aerial){
+       const q=view.overlook
+       q.yaw-=(e.clientX-drag.x)*.005
+       q.pitch=clamp(q.pitch+(e.clientY-drag.y)*.004,-.09,1.53)
+     }else if(view.orbit){
        view.orbit.yaw-=(e.clientX-drag.x)*.006
        view.orbit.pitch=clamp(view.orbit.pitch+(e.clientY-drag.y)*.005,-.08,1.46)
      }
@@ -462,7 +473,12 @@ function init(){
    twist-=dx*.009;spin=clamp(-dx*5/dt,-2,2);drag={x:e.clientX,t:performance.now()}
  })
  window.addEventListener('wheel',e=>{
-   if(!s?.sandbox||panel||view.aerial)return
+   if(!s?.sandbox||panel)return
+   if(view.aerial){
+     const q=view.overlook
+     q.r=clamp(q.r*Math.exp(e.deltaY*.0011),21,370)
+     return
+   }
    const a=view.orbit??={yaw:s.camYaw-(s.work?.83:.4),pitch:s.work?.53:.38,r:8.9}
    a.r=clamp(a.r*Math.exp(e.deltaY*.001),2.4,92)
  },{passive:true})

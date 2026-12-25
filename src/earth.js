@@ -14,7 +14,12 @@ function include(r,i,j){
 
 export function sandMaterial(tint=0xf0e4d2,wind=false){
  const mat=new T.MeshStandardMaterial({color:tint,vertexColors:true,roughness:.94,metalness:0,side:T.DoubleSide})
- if(wind)mat.color.setRGB(1.16,.99,.79)
+ if(wind){
+   mat.color.setRGB(1.29,1.024,.72)
+   // Forward-facing sand already receives directional lighting. Rasterising
+   // this same side into a wide shadow map creates large interference bands.
+   mat.shadowSide=T.BackSide
+ }
  if(tex.sand){
    mat.map=tex.sand
    if(!wind){mat.bumpMap=tex.sand;mat.bumpScale=.006}
@@ -24,7 +29,20 @@ export function sandMaterial(tint=0xf0e4d2,wind=false){
      if(wind)shader.vertexShader=shader.vertexShader
        .replace('#include <common>','#include <common>\n varying vec3 duneWorld; varying vec3 duneNormal;')
        .replace('#include <begin_vertex>','#include <begin_vertex>\n duneWorld=(modelMatrix*vec4(position,1.)).xyz; duneNormal=normalize(mat3(modelMatrix)*normal);')
-     if(wind)shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n varying vec3 duneWorld; varying vec3 duneNormal;')
+     if(wind)shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`
+       #include <common>
+       varying vec3 duneWorld; varying vec3 duneNormal;
+       float quartz(vec2 p){
+         vec3 z=fract(p.xyx*vec3(.1031,.103,.0973));
+         z+=dot(z,z.yzx+33.33); return fract((z.x+z.y)*z.z);
+       }
+       float sandNoise(vec2 p){
+         vec2 k=floor(p),t=fract(p);
+         t=t*t*(3.-2.*t);
+         return mix(mix(quartz(k),quartz(k+vec2(1,0)),t.x),
+                    mix(quartz(k+vec2(0,1)),quartz(k+1.),t.x),t.y);
+       }
+     `)
      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
        vec2 st=vMapUv;
        vec3 granules=texture2D(map,st).rgb;
@@ -35,31 +53,53 @@ export function sandMaterial(tint=0xf0e4d2,wind=false){
          // Wind-ripple trains disappear under fresh cuts and at grazing
          // viewing angles where their wavelengths would alias.
          vec2 p=duneWorld.xz;
-         float facing=dot(duneNormal,normalize(vec3(-.87,.43,.32)));
+         float facing=dot(duneNormal,normalize(vec3(.58,.405,.80)));
          float shade=1.-smoothstep(-.35,.42,facing);
          float steep=1.-clamp(duneNormal.y,0.,1.);
          vec3 ancient=texture2D(map,mat2(.71,.7,-.7,.71)*st*.075+.31).rgb;
          float mineral=ancient.r*.72+ancient.g*.28;
-         float strata=sin(duneWorld.y*.57+p.x*.034-p.y*.028+(mineral-.5)*3.);
+         float field=sandNoise(p*.037);
+         float sheet=sandNoise(p*.128+field);
+         float crest=sandNoise(vec2(p.x*.19,p.y*.72)+field*2.);
+         float drift=sandNoise(p*.67+vec2(sheet,.35*crest));
+         float strata=sin(duneWorld.y*.57+p.x*.034-p.y*.028+field*3.+sheet*.87);
          float distant=smoothstep(40.,170.,length(vViewPosition));
-         diffuseColor.rgb*=mix(vec3(.81,.79,.76),vec3(1.08,1.035,.98),clamp(.7-shade*.66+mineral*.18,0.,1.));
-         diffuseColor.rgb*=1.+(strata*.055+(mineral-.5)*.16)*smoothstep(.08,.45,steep)*(1.-.42*distant);
-         float bend=.14*sin(.72*p.y+.36*p.x)+.055*sin(2.1*p.y+.2*p.x);
-         float phase=28.*(p.x-.26*p.y+bend)+1.2*sin(2.5*p.x+.32*p.y)+.22*sin(4.3*p.y+2.8*p.x);
-         float strength=(1.-smoothstep(.36,1.84,fwidth(phase)))*smoothstep(.79,.96,vColor.r);
-         float wave=(.054*sin(phase)-.021*sin(2.*phase+.81));
-         wave*=.57+.29*sin(1.13*p.y+.5*p.x)+.22*sin(.88*p.x-.39*p.y);
-         diffuseColor.rgb*=1.+strength*wave+.014*sin(.88*p.x+.44*p.y);
-         vec2 site=mat2(.61375,.78950,-.78950,.61375)*(p+vec2(32.,9.));
-         float u=clamp(site.x/21.,-1.,1.);
-         float margin=5.6*pow(max(0.,1.-u*u),.79);
-         float rim=max(abs(site.x)-21.,abs(site.y+4.4-10.4*u*u)-margin);
-         float grass=(1.-smoothstep(.15,1.,rim+(.58-granules.r)*1.2));
-         float grove=length((site-vec2(-6.,5.))/vec2(12.,4.7));
-         grass=max(grass,(1.-smoothstep(.62,1.03,grove+(.52-granules.r)*.5))*smoothstep(0.,1.,rim));
-         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.104,.125,.025)*(.38+granules.g),grass*.93);
-         vec2 plaza=(site-vec2(-24.,5.))/vec2(8.6,10.5);
-         diffuseColor.rgb*=1.-.38*(1.-smoothstep(.55,1.,length(plaza)));
+         diffuseColor.rgb*=mix(vec3(.85,.77,.775),vec3(1.09,1.05,.98),clamp(.7-shade*.66+mineral*.18,0.,1.));
+         diffuseColor.rgb*=1.+strata*.024*smoothstep(.035,.27,steep)+.078*(field-.5)+.051*(sheet-.5)+.033*(crest-.5)+.05*(drift-.5);
+         float bend=.09*sin(.72*p.y+.36*p.x)+.033*sin(2.1*p.y+.2*p.x);
+         float phase=34.*(p.x-.26*p.y+bend)+3.1*sheet+2.5*drift+1.1*sin(2.5*p.x+.32*p.y);
+         float strength=(1.-smoothstep(.5,2.38,fwidth(phase)))*smoothstep(.79,.96,vColor.r);
+         strength*=smoothstep(.006,.93,crest*.59+drift*.45+.15*sheet)*.78;
+         float wave=.04*sin(phase)-.019*sin(2.*phase+.81);
+         diffuseColor.rgb*=1.+strength*wave;
+         // Site-space bands follow the identical parabola as the water mesh.
+         vec2 site=p+vec2(10.,40.);
+         float u=clamp(site.x/50.,-1.,1.);
+         float margin=12.5*pow(max(0.,1.-u*u),.7);
+         float mid=25.*u*u-12.+1.55*u;
+         float rim=max(abs(site.x)-50.,abs(site.y-mid)-margin);
+         float fleck=(granules.r-.55)*1.32+(mineral-.51)*1.6;
+         float meadow=length((site-vec2(3.,14.))/vec2(20.,13.3))+.13*(drift-.5)+.19*(sheet-.5);
+         float grove=1.-smoothstep(.85,1.11,meadow+fleck*.18);
+         float strip=1.-smoothstep(1.05,2.35,rim+fleck+.33*sin(.51*site.x));
+         float grass=max(strip*smoothstep(.02,1.27,rim),grove*smoothstep(5.1,6.4,rim));
+         float wet=1.-smoothstep(.15,2.5,rim+fleck*.72);
+         diffuseColor.rgb*=mix(vec3(1.),vec3(.44,.48,.39),wet);
+         vec3 sage=mix(vec3(.078,.111,.03),vec3(.27,.29,.068),clamp(.42+fleck*.67+.19*sin(site.x+site.y*.47),0.,1.));
+         diffuseColor.rgb=mix(diffuseColor.rgb,sage*(.4+granules.g),grass);
+         vec2 plaza=abs(site-vec2(-35.85,26.76))-vec2(18.9,13.9);
+         float base=1.-smoothstep(-.6,1.5,max(plaza.x,plaza.y));
+         float road=abs(site.x+34.-.18*(site.y-43.)-3.*sin((site.y-43.)*.043));
+         float track=(1.-smoothstep(2.,3.5,road+fleck*.5))*smoothstep(42.,43.,site.y);
+         diffuseColor.rgb*=1.-.42*base-.24*track;
+         // Scuffed sand where the approach forks below the courtyard.
+         float trail=site.y-30.4+.29*site.x+.72*sin(.27*site.x)+2.4*sheet;
+         float beaten=(1.-smoothstep(1.1,3.,abs(trail)+fleck))*(1.-smoothstep(18.,42.,abs(site.x-9.)));
+         float traces=1.-smoothstep(.015,.113,abs(abs(trail)-.83)+.09*fleck);
+         float noise=sandNoise(p*2.6);
+         diffuseColor.rgb*=1.+beaten*(.13*(noise-.7)-.12*traces*drift);
+         diffuseColor.rgb*=1.-.24*grove-.11*strip;
+         diffuseColor.rgb*=1.+.071*(noise-.5)*(1.-smoothstep(90.,207.,length(vViewPosition)));
          float grains=fract(52.982*fract(dot(floor(p*732.),vec2(.0671,.00583))))-.5;
          diffuseColor.rgb*=1.+.066*grains*(1.-smoothstep(9.,27.,length(vViewPosition)));
 
@@ -69,49 +109,73 @@ export function sandMaterial(tint=0xf0e4d2,wind=false){
        ${wind?'roughnessFactor=mix(roughnessFactor,.78,strength*.6);':''}
      `).replace('#include <normal_fragment_maps>',`
        #include <normal_fragment_maps>
-       ${wind?'normal=normalize(normal+mat3(viewMatrix)*vec3(-.18*cos(phase)*strength,0.,.047*cos(phase)*strength));':''}
+       ${wind?'normal=normalize(normal+mat3(viewMatrix)*vec3(-.092*cos(phase)*strength,0.,.022*cos(phase)*strength));':''}
      `)
    }
  }
  return mat
 }
 
-// Terrain tiles share the field's vertex arrays. Coarser tiles keep every
-// boundary vertex so a ridge cannot split at the near/far transition.
+// A block covers 112 cells per side. Neighbouring blocks duplicate just
+// the shared row/column of vertices, whose heights and normals always come
+// from the same global simulation. Both detail levels use one vertex buffer
+// set per block. All equal-size blocks share two 16-bit index buffers.
 function tiledSurface(f,material){
- const group=new T.Group(),stride=f.n+1,tile=112,half=tile*f.dx*.5
- const vertex=f.geometry.attributes
- const geometry=(x,z,step)=>{
-   const indices=[],g=new T.BufferGeometry()
-   for(const k in vertex)g.setAttribute(k,vertex[k])
-   for(let v=0;v<tile;v+=step)for(let u=0;u<tile;u+=step){
-     const a=(z+v)*stride+x+u,b=a+step*stride,c=b+step,d=a+step
-     if(step===1||u&&v&&u+step<tile&&v+step<tile){indices.push(a,b,d,b,c,d);continue}
+ const group=new T.Group(),size=112,blocks=ceil(f.n/size),len=(f.n+blocks)**2
+ const arrays=f.geometry,topologies=new Map()
+ arrays.setAttribute('position',new T.BufferAttribute(new Float32Array(len*3),3))
+ arrays.setAttribute('normal',new T.BufferAttribute(new Int16Array(len*3),3,true))
+ arrays.setAttribute('color',new T.BufferAttribute(new Uint16Array(len*3),3,true))
+ arrays.setAttribute('uv',new T.BufferAttribute(new Float32Array(len*2),2))
+ const topology=(w,h,step)=>{
+   const key=w+':'+h+':'+step
+   if(topologies.has(key))return topologies.get(key)
+   const indices=[],stride=w+1
+   for(let v=0;v<h;v+=step)for(let u=0;u<w;u+=step){
+     const a=v*stride+u,b=a+step*stride,c=b+step,d=a+step
+     if(step===1||u&&v&&u+step<w&&v+step<h){indices.push(a,b,d,b,c,d);continue}
+     // Never skip an edge vertex, even when the adjacent block is distant.
      const center=a+step*.5*(stride+1)
      const edge=(i,j,fine)=>{
        const n=fine?step:1,k=(j-i)/n
        for(let l=0;l<n;l++)indices.push(center,i+l*k,i+(l+1)*k)
      }
-     edge(a,b,!u);edge(b,c,v+step===tile);edge(c,d,u+step===tile);edge(d,a,!v)
+     edge(a,b,!u);edge(b,c,v+step===h);edge(c,d,u+step===w);edge(d,a,!v)
    }
-   g.setIndex(new T.BufferAttribute(new Uint32Array(indices),1))
-   const cx=f.x+x*f.dx+half,cz=f.z+z*f.dx+half
-   g.boundingSphere=new T.Sphere(new T.Vector3(cx,f.sample(cx,cz),cz),half*2.35)
-   return g
+   const attr=new T.BufferAttribute(new Uint16Array(indices),1)
+   topologies.set(key,attr)
+   return attr
  }
- for(let z=0;z<f.n;z+=tile)for(let x=0;x<f.n;x+=tile){
-   const fine=new T.Mesh(geometry(x,z,1),material),coarse=new T.Mesh(geometry(x,z,4),material)
-   fine.castShadow=fine.receiveShadow=coarse.receiveShadow=true
+ let offset=0
+ for(let z=0;z<f.n;z+=size)for(let x=0;x<f.n;x+=size){
+   const w=min(f.n-x,size),h=min(f.n-z,size),count=(w+1)*(h+1)
+   const a=new T.BufferGeometry(),b=new T.BufferGeometry()
+   for(const [name,source] of Object.entries(arrays.attributes)){
+     const k=source.itemSize,view=source.array.subarray(offset*k,(offset+count)*k)
+     const attr=new T.BufferAttribute(view,k,source.normalized)
+     if(name!=='uv')attr.setUsage(T.DynamicDrawUsage).onUpload(()=>attr.clearUpdateRanges())
+     a.setAttribute(name,attr);b.setAttribute(name,attr)
+   }
+   offset+=count
+   a.setIndex(topology(w,h,1));b.setIndex(topology(w,h,w%4||h%4?1:4))
+   const x0=f.x+x*f.dx,z0=f.z+z*f.dx
+   a.boundingBox=b.boundingBox=new T.Box3(new T.Vector3(x0,Infinity,z0),new T.Vector3(x0+w*f.dx,-Infinity,z0+h*f.dx))
+   a.boundingSphere=b.boundingSphere=new T.Sphere()
+   const fine=new T.Mesh(a,material),coarse=new T.Mesh(b,material)
+   fine.castShadow=fine.receiveShadow=coarse.castShadow=coarse.receiveShadow=true
    group.add(fine,coarse)
-   const mid=fine.geometry.boundingSphere.center
-   coarse.visible=false
-   fine.userData.center=mid
+   fine.visible=false
+   f.tiles.push({x,z,w,h,geometry:a,fine,coarse})
  }
- group.chooseDetail=(x,y,z)=>{
-   for(let i=0;i<group.children.length;i+=2){
-     const near=group.children[i],c=near.userData.center
-     near.visible=(x-c.x)**2+(y-c.y)**2+(z-c.z)**2<32**2
-     group.children[i+1].visible=!near.visible
+ group.chooseDetail=(x,y,z,vehicleX,vehicleZ)=>{
+   for(const {fine,coarse,geometry} of f.tiles){
+     const c=geometry.boundingSphere.center
+     // Hysteresis prevents rapid index changes while crossing a ridge.
+     const distance=fine.visible?37:32
+     const near=(x-c.x)**2+(y-c.y)**2+(z-c.z)**2<distance**2
+     const working=vehicleX!=null&&(vehicleX-c.x)**2+(vehicleZ-c.z)**2<22**2
+     fine.visible=near||working
+     coarse.visible=!fine.visible
    }
  }
  return group
@@ -125,23 +189,26 @@ export class SandField {
    const y=this.y=new Float64Array(len),bed=this.bed=new Float64Array(len)
    this.scar=new Float32Array(len)
    this.dirty=[0,0,n,n];this.flow=empty()
-   const g=this.geometry=dunes?new T.BufferGeometry():new T.PlaneGeometry(n*dx,n*dx,n,n).rotateX(-Math.PI/2)
-   if(dunes)for(const [name,size] of [['position',3],['normal',3],['uv',2]])
-     g.setAttribute(name,new T.BufferAttribute(new Float32Array(len*size),size))
-   const {position:P,normal:N,uv}=g.attributes
-   P.setUsage(T.DynamicDrawUsage);N.setUsage(T.DynamicDrawUsage)
-   g.setAttribute('color',new T.BufferAttribute(new Float32Array(len*3),3).setUsage(T.DynamicDrawUsage))
    for(let j=0,k=0;j<=n;j++)for(let i=0;i<=n;i++,k++){
      const x=this.x+i*dx,z=this.z+j*dx
      bed[k]=base(x,z);y[k]=max(bed[k],level(x,z,bed[k]))
-     P.setXYZ(k,x,y[k],z);uv.setXY(k,x*.74,z*.74)
    }
    this.start=y.slice()
-   this.mesh=dunes?tiledSurface(this,sandMaterial(undefined,true)):new T.Mesh(g,sandMaterial());this.mesh.name='Excavatable sand'
+   const g=this.geometry=dunes?new T.BufferGeometry():new T.PlaneGeometry(n*dx,n*dx,n,n).rotateX(-Math.PI/2)
+   this.tiles=[]
+   if(dunes)this.mesh=tiledSurface(this,sandMaterial(undefined,true))
+   else{
+     g.attributes.position.setUsage(T.DynamicDrawUsage)
+     g.attributes.normal.setUsage(T.DynamicDrawUsage)
+     g.setAttribute('color',new T.BufferAttribute(new Float32Array(len*3),3).setUsage(T.DynamicDrawUsage))
+     this.tiles.push({x:0,z:0,w:n,h:n,geometry:g})
+     this.mesh=new T.Mesh(g,sandMaterial())
+   }
+   this.mesh.name='Excavatable sand'
    this.mesh.castShadow=this.mesh.receiveShadow=true
-   g.boundingBox=new T.Box3(new T.Vector3(this.x,-8,this.z),new T.Vector3(this.x+n*dx,25,this.z+n*dx))
-   g.boundingSphere=g.boundingBox.getBoundingSphere(new T.Sphere())
-   this.flush()
+   g.boundingBox=new T.Box3(new T.Vector3(this.x,Infinity,this.z),new T.Vector3(this.x+n*dx,-Infinity,this.z+n*dx))
+   g.boundingSphere=new T.Sphere()
+   this.flush(true)
  }
  volume(){
    let v=0
@@ -151,6 +218,10 @@ export class SandField {
  sample(x,z,a=this.y){
    const u=clamp((x-this.x)/this.dx,0,this.n-1e-6),v=clamp((z-this.z)/this.dx,0,this.n-1e-6)
    const i=floor(u),j=floor(v),p=u-i,q=v-j,k=j*(this.n+1)+i,l=k+this.n+1
+   // Match the fine mesh diagonal at a sharp cut instead of interpolating
+   // through material on the opposite side of the cell.
+   if(this.dunes)return p+q<=1?a[k]*(1-p-q)+a[k+1]*p+a[l]*q:
+     a[l+1]*(p+q-1)+a[l]*(1-p)+a[k+1]*(1-q)
    return (a[k]*(1-p)+a[k+1]*p)*(1-q)+(a[l]*(1-p)+a[l+1]*p)*q
  }
  mark(k){
@@ -233,27 +304,46 @@ export class SandField {
      }
    }
  }
- flush(){
-   const {n,dx,y,bed,geometry:g,dirty:r}=this
+ flush(initial=false){
+   const {n,dx,y,bed,dirty:r}=this
    if(r[0]===Infinity)return
-   const {position:P,normal:N,color:C}=g.attributes,row=n+1
-   const x0=max(0,r[0]-1),x1=min(n,r[2]+1),z0=max(0,r[1]-1),z1=min(n,r[3]+1)
-   for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){
-      const k=j*row+i,h=y[k],dx0=y[i?k-1:k],dx1=y[i<n?k+1:k],dz0=y[j?k-row:k],dz1=y[j<n?k+row:k]
-      const nx=dx0-dx1,ny=2*dx,nz=dz0-dz1,len=hypot(nx,ny,nz)
-      N.setXYZ(k,nx/len,ny/len,nz/len)
-      P.setY(k,this.cover&&h-bed[k]<.001?h-.064:h)
-      const concave=clamp((dx0+dx1+dz0+dz1-4*h)/dx),cut=clamp((this.start[k]-h)*1.72)
-      const wear=this.scar[k],strata=this.dunes?.009*sin(.037*i+.015*j)+.009*sin(.032*j-.011*i):sin(8*h+.12*i)*.018+sin(.068*i+.035*j)*.027
-      const c=(.97+strata-.32*concave-.135*wear-.17*cut)
-      const wet=this.dunes?clamp(-h*4)*.56:0
-      C.setXYZ(k,c*(1-wet),c*(1-.09*cut-wet*.96),c*(1-.14*cut-wet*.8))
+   const row=n+1
+   for(const tile of this.tiles){
+     const {x,z,w,h,geometry:g}=tile
+     const x0=max(x,r[0]-1),x1=min(x+w,r[2]+1),z0=max(z,r[1]-1),z1=min(z+h,r[3]+1)
+     if(x0>x1||z0>z1)continue
+     const {position:P,normal:N,color:C,uv}=g.attributes
+     const bounds=g.boundingBox
+     for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){
+       const k=j*row+i,id=(j-z)*(w+1)+i-x,elev=y[k]
+       const dx0=y[i?k-1:k],dx1=y[i<n?k+1:k],dz0=y[j?k-row:k],dz1=y[j<n?k+row:k]
+       const nx=(dx0-dx1)*(i===0||i===n?2:1),ny=2*dx,nz=(dz0-dz1)*(j===0||j===n?2:1),len=sqrt(nx*nx+ny*ny+nz*nz)
+       N.setXYZ(id,nx/len,ny/len,nz/len)
+       const surface=this.cover&&elev-bed[k]<.001?elev-.064:elev
+       if(initial){
+         const X=this.x+i*dx,Z=this.z+j*dx
+         P.setXYZ(id,X,surface,Z);uv.setXY(id,X*.74,Z*.74)
+       }else P.setY(id,surface)
+       bounds.min.y=min(bounds.min.y,surface);bounds.max.y=max(bounds.max.y,surface)
+       const concave=clamp((dx0+dx1+dz0+dz1-4*elev)/dx),cut=clamp((this.start[k]-elev)*1.72)
+       const wear=this.scar[k],strata=this.dunes?.009*sin(.037*i+.015*j)+.009*sin(.032*j-.011*i):sin(8*elev+.12*i)*.018+sin(.068*i+.035*j)*.027
+       const c=(.97+strata-.32*concave-.135*wear-.17*cut)*(this.shade?1-this.shade[k]/255:1)
+       const wet=this.dunes?clamp(-elev*4)*.56:0
+       C.setXYZ(id,c*(1-wet),c*(1-.09*cut-wet*.96),c*(1-.14*cut-wet*.8))
+     }
+     bounds.getBoundingSphere(g.boundingSphere)
+     if(this.dunes)this.geometry.boundingBox.union(bounds)
+     if(!initial)for(const attr of [P,N,C]){
+       // Until the tile becomes visible again, keep earlier pending rows.
+       const old=attr.updateRanges[0]
+       const start=min(((z0-z)*(w+1)+x0-x)*3,old?old.start:Infinity)
+       const end=max(((z1-z)*(w+1)+x1-x+1)*3,old?old.start+old.count:0)
+       attr.clearUpdateRanges()
+       attr.addUpdateRange(start,end-start)
+       attr.needsUpdate=true
+     }
    }
-   for(const attr of [P,N,C]){
-     attr.clearUpdateRanges()
-     attr.addUpdateRange(z0*row*3,(z1-z0+1)*row*3)
-     attr.needsUpdate=true
-   }
+   this.geometry.boundingBox.getBoundingSphere(this.geometry.boundingSphere)
    this.dirty=empty()
  }
  reset(){

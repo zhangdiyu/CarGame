@@ -223,13 +223,22 @@ export class View{
    })
    mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
  }
+ setScenic(id){
+   this.overlook=[
+     null,
+     {id:1,x:-17,y:15.9,z:-36,yaw:-.205,pitch:.312,r:119,fov:44},
+     {id:2,x:-18,y:58,z:-220,yaw:1.53,pitch:-.063,r:152,fov:24},
+     {id:3,x:-40,y:7,z:-22,yaw:-2.06,pitch:.036,r:72,fov:32}
+   ][id]
+   this.snap=true
+ }
  change(l,w){
    if(this.world)dispose(this.world.group)
    this.level=l;this.world=w;this.scene.add(w.group)
    let night=l.theme==='night',rain=l.weather==='rain',dusk=l.theme==='dusk'
-   this.home=l.mode==='home';this.snap=true;this.bits=[];this.orbit=null;this.aerial=false
+   this.home=l.mode==='home';this.snap=true;this.bits=[];this.orbit=null;this.aerial=false;this.setScenic(1)
    this.scene.background=l.mode==='pit'?null:w.background||null
-   this.camera.far=l.mode==='pit'?680:248;this.camera.updateProjectionMatrix()
+   this.camera.far=l.mode==='pit'?1580:248;this.camera.updateProjectionMatrix()
    this.post.m.uniforms.range.value=this.camera.far
    this.post.m.uniforms.forest.value=l.theme==='forest'||l.mode==='dig'?1:0
    this.sun.color.set(night?0xa4c9ff:rain?0xcfe4ff:dusk?0xffb366:0xffefd2)
@@ -244,10 +253,10 @@ export class View{
     this.hemi.intensity=rain?1.21:1.04;this.hemi.groundColor.set(0xb4af99);this.rim.position.set(8,8,12);this.rim.intensity=.42;this.scene.fog.density=rain?.017:.014;this.rim.color.setHex(0xe4f1ff)
    }else {this.rim.position.set(5,8,-14);this.rim.color.setHex(0xffefcb)}
    if(l.mode==='pit'){
-     this.sun.color.setHex(0xffe8ce);this.sun.intensity=3.45
+     this.sun.color.setHex(0xffedd1);this.sun.intensity=3.87
      this.hemi.color.setHex(0xbcd9fc);this.hemi.groundColor.setHex(0xc2a482)
-     this.hemi.intensity=.98;this.rim.intensity=.216
-     this.scene.fog.density=.0043
+     this.hemi.intensity=1.02;this.rim.intensity=.196
+     this.scene.fog.density=.00157
    }
    this.post.m.uniforms.luma.value=l.mode==='pit'?.92:1
    this.post.m.uniforms.home.value=this.home?1:0
@@ -315,8 +324,8 @@ export class View{
    if(s.sandbox&&(!far||!isDig||this.orbit)){
      const arm=s.yaw+(working?s.swing:0)
      const q=this.orbit,side=view===3
-     const az=q?.yaw??(side?arm-1.38:working?arm-.955:s.camYaw-.45)
-     const pitch=q?.pitch??(high?1.16:side?.21:working?.173:far?.5:.233)
+     const az=q?.yaw??(side?arm-1.38:working?arm-.922:s.camYaw-.45)
+     const pitch=q?.pitch??(high?1.16:side?.21:working?.271:far?.5:.233)
      const r=(q?.r??(high?21:side?6.9:working?9.56:far?12:8.1))*max(1,1.22/aspect)
      const look=working?1.52:1.12
      target.set(s.x+sin(arm)*look,s.y+(high?.36:working?1.11:1.19),s.z-cos(arm)*look)
@@ -333,29 +342,31 @@ export class View{
      fov=high?51:side?41:45
    }
    if(s.sandbox&&this.aerial){
-     const k=max(1,1.46/aspect)
-     target.set(-31,8.9,-8)
-     cam.position.set(-31+40*k,8.9+16.1*k,-8+43*k)
-     fov=44
+     const {yaw,pitch,r,x,y,z}=this.overlook
+     const range=r*max(1,1.49/aspect)
+     target.set(x,this.overlook.id===1?min(y,r*.156):y,z)
+     cam.position.set(target.x-sin(yaw)*range*cos(pitch),target.y+range*sin(pitch),target.z+cos(yaw)*range*cos(pitch))
+     cam.position.y=max(cam.position.y,this.world.height(cam.position.x,cam.position.z)+2.6)
+     fov=this.overlook.fov
    }
    if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
    this.focus.lerp(target,this.snap||home?1:1-Math.exp(-dt*12))
    cam.lookAt(this.focus);cam.updateMatrixWorld();this.snap=false
    this.post.m.uniforms.focus.value=!home&&isDig&&far?3.6:cam.position.distanceTo(F.set(s.x,s.y+1,s.z))
-   if(s.sandbox)this.sun.position.set(s.x-37,s.y+17.3,s.z+12.87)
+   if(s.sandbox)this.sun.position.set(s.x+23.2,s.y+16.2,s.z+32)
    else if(this.level.theme==='forest'||this.level.mode==='dig')this.sun.position.set(s.x-3.5,s.y+8.2,s.z-19)
    else this.sun.position.set(s.x-12,s.y+(this.level.theme==='dusk'?12:20),s.z+8)
    this.sun.target.position.set(s.x,s.y,s.z)
    // Keep high shadow resolution at the tool edge. The aerial preset
    // centres a wider shadow map over the reeds, roofs and courtyard instead.
-   const shadow=this.sun.shadow.camera,extent=this.aerial?36:19
+   const shadow=this.sun.shadow.camera,extent=this.aerial?81:19
    if(shadow.right!==extent){
-     Object.assign(shadow,{left:-extent,right:extent,bottom:-extent,top:extent,far:this.aerial?135:85})
+     Object.assign(shadow,{left:-extent,right:extent,bottom:-extent,top:extent,far:this.aerial?360:85})
      shadow.updateProjectionMatrix()
    }
    if(this.aerial){
-     this.sun.target.position.set(-31,0,-8)
-     this.sun.position.set(-86.2,25.8,11.2)
+     this.sun.target.position.copy(target)
+     this.sun.position.copy(target).add(A.set(104.4,72.9,144))
    }
    const sunUv=this.post.m.uniforms.sunUv.value
    sunUv.subVectors(this.sun.position,this.sun.target.position).normalize().multiplyScalar(60).add(cam.position).project(cam)

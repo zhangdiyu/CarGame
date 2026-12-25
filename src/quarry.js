@@ -7,39 +7,51 @@ import {clamp} from './terrain.js'
 
 const {sin,cos,abs,max,min}=Math
 export const pitLevel={mode:'pit',theme:'dunes',name:'鸣沙山 · 月牙泉',seed:9107,
-  points:[[0,12.55],[0,8.9]],weather:'sun',type:'digger'}
+  points:[[51,12.55],[51,8.9]],weather:'sun',type:'digger'}
 
 export function quarry(){
  const group=new T.Group(),colliders=[]
- const field=new SandField({n:896,dx:.15625,level:duneHeight,base:subsoil,dunes:true})
+ const field=new SandField({n:1344,dx:.1875,level:duneHeight,base:subsoil,dunes:true})
  group.add(field.mesh);horizon(group,field)
- const water=crescent(group,colliders)
- // A sky dome keeps the sun in the direction of the key light. Reflections
+ const water=crescent(group,colliders,field)
+ // A full-screen sky keeps the sun aligned to the key light. Reflections
  // use a separate, full resolution lat-long radiance texture.
- const sky=new T.Mesh(new T.SphereGeometry(565,48,32),new T.ShaderMaterial({
-   side:T.BackSide,depthWrite:false,uniforms:{env:{value:tex.dunes||null}},
+ const sky=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+   depthTest:false,depthWrite:false,uniforms:{env:{value:tex.dunes||null}},
    vertexShader:`varying vec3 ray;void main(){
-     ray=position;vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*ray,1.);
-     gl_Position=vec4(p.xy,p.w*.999998,p.w);
+     ray=vec3((position.xy+projectionMatrix[2].xy)/vec2(projectionMatrix[0].x,projectionMatrix[1].y),-1.)*mat3(viewMatrix);
+     gl_Position=vec4(position.xy,.99998,1.);
    }`,
    fragmentShader:`varying vec3 ray;uniform sampler2D env;
+   float grain(vec2 v){
+     vec3 p=fract(v.xyx*.1031);
+     p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
+   }
+   float vapor(vec2 q){
+     vec2 k=floor(q),t=fract(q);
+     t=t*t*(3.-2.*t);
+     return mix(mix(grain(k),grain(k+vec2(1,0)),t.x),mix(grain(k+vec2(0,1)),grain(k+1.),t.x),t.y);
+   }
    void main(){
      vec3 d=normalize(ray);float h=max(0.,d.y);
-     float s=max(0.,dot(d,normalize(vec3(-.92,.43,.32))));
+     float s=max(0.,dot(d,normalize(vec3(.58,.405,.80))));
      vec2 st=vec2(.5+atan(d.z,d.x)*.159155,.58+asin(h)*.245);
-     vec3 air=mix(vec3(.87,.69,.51),vec3(.17,.37,.6),smoothstep(0.,.58,h));
-     vec3 c=mix(air,texture2D(env,st).rgb,.11);
+     vec3 air=mix(vec3(.63,.802,.89),vec3(.035,.288,.607),pow(smoothstep(-.088,.48,h),.365));
+     vec3 c=mix(air,texture2D(env,st).rgb,.1);
+     vec2 a=d.xz*vec2(2.2,6.)/(h+.135);
+     float wisps=vapor(a+.42*vapor(a*2.7))+.38*vapor(3.4*a)+.15*vapor(8.4*a);
+     c=mix(c,vec3(.91,.896,.866),.2*smoothstep(.78,1.38,wisps)*smoothstep(.005,.135,h));
      c+=vec3(1.,.76,.46)*(.22*pow(s,9.)+.27*pow(s,180.)+2.7*pow(s,4100.));
      gl_FragColor=vec4(c,1.);
      #include <colorspace_fragment>
    }`}))
  sky.renderOrder=-10;sky.frustumCulled=false;group.add(sky)
- const height=(x,z)=>abs(x)<=70&&abs(z)<=70?field.sample(x,z):duneHeight(x,z)
- return {group,field,height,limit:64,surface:()=> 'sand',colliders,
-   fogColor:0xe3cdb0,background:tex.dunes,water,
+ const height=(x,z)=>abs(x)<=126&&abs(z)<=126?field.sample(x,z):duneHeight(x,z)
+ return {group,field,height,limit:120,surface:()=> 'sand',colliders,
+   fogColor:0xe2d3be,background:tex.dunes,water,
    animate(t,s,camera){
      water.material.uniforms.clock.value=t
-     field.mesh.chooseDetail(camera.x,camera.y,camera.z)
+     field.mesh.chooseDetail(camera.x,camera.y,camera.z,s.x,s.z)
    }}
 }
 
@@ -47,7 +59,7 @@ export class Pit extends Mission {
  setup(){
    this.field=this.w.field
    this.soil=new Earthwork(this.field,this.root,this.model)
-   this.targets=[{p:[0,-3.65]}]
+   this.targets=[{p:pitLevel.points[1]}]
    this.trackDistance=0;this.count=0
  }
  swap(model,s){

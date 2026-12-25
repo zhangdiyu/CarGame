@@ -3,6 +3,7 @@ import {SandField} from './src/earth.js'
 import {machines,makeMachine} from './src/machines.js'
 import {spawnState,Controls,move,workControls,excavate} from './src/drive.js'
 import {Pit,pitLevel,quarry} from './src/quarry.js'
+import {bank,world as coords,duneHeight} from './src/dunes.js'
 import {dispose} from './src/terrain.js'
 
 const noop=()=>{}
@@ -42,11 +43,21 @@ console.log('PASS downhill settling and repose limit')
 for(const spec of machines){
  const {step,s,job,world,soil,initial,close}=rig(spec)
  const f=world.field
- assert(f.sample(0,-3.65)>6.8 && f.sample(10,-10)>12)
+ assert(f.sample(51,9.4)>1 && f.sample(68,-10)>9)
  if(spec===machines[0]){
-   assert.equal(f.n*f.dx,140)
-   assert.equal(world.limit,64)
-   assert(f.sample(-32,-9)<world.water.position.y)
+   assert.equal(f.n*f.dx,252)
+   assert.equal(world.limit,120)
+   assert(f.sample(-10,-52)<world.water.position.y-4.2)
+   assert.equal(bank(0,1)-bank(0,-1),25)
+   for(let u=-50;u<=50;u+=.5)for(const sign of [-1,1]){
+     const [x,z]=coords(u,bank(u,sign))
+     assert(Math.abs(duneHeight(x,z)-world.water.position.y)<.045,'waterline gap')
+     if(Math.abs(u)<48)assert(f.sample(x,z+sign*.75)>world.water.position.y)
+   }
+   for(const [u,v] of [[-40,19.63],[-34,43],[0,11],[0,-28]]){
+     const [x,z]=coords(u,v)
+     assert.equal(f.sample(x,z),f.sample(x,z,f.bed),'unprotected foundation')
+   }
    // Detect seams in the height function, in particular the two horns.
    let peak=0,steepest=0
    for(let j=4;j<f.n-4;j+=3)for(let i=4;i<f.n-4;i+=3){
@@ -54,9 +65,9 @@ for(const spec of machines){
      peak=Math.max(peak,f.y[k])
      steepest=Math.max(steepest,Math.hypot(f.y[k]-f.y[k+1],f.y[k]-f.y[k+f.n+1])/f.dx)
    }
-   assert(peak>20&&steepest<.68,'unexpected cliff or missing dune')
-   for(let i=0;i<4;i++)for(let t=-64;t<=64;t+=2){
-     const x=i<2?70*(i?1:-1):t,z=i<2?t:70*(i===2?1:-1)
+   assert(peak>40&&steepest<.68,'unexpected cliff or missing dune')
+   for(let i=0;i<4;i++)for(let t=-126;t<=126;t+=2){
+     const x=i<2?126*(i?1:-1):t,z=i<2?t:126*(i===2?1:-1)
      assert(Math.abs(world.height(x,z)-world.height(x*1.00002,z*1.00002))<.02)
    }
    console.log('PASS spring, dune crests, continuous perimeter, peak',peak.toFixed(1),'m')
@@ -77,7 +88,7 @@ for(const spec of machines){
    step('',1.6)
    assert(soil.payload.volume<1e-7&&soil.air.volume===0&&f.volume()>atRest+.025)
    const at=(x,z)=>f.sample(x,z)-f.sample(x,z,before)
-   assert(at(.2,9.4)<-.009||at(.2,9.7)<-.009,'no trench')
+   assert(at(51.2,9.4)<-.009||at(51.2,9.7)<-.009,'no trench')
    assert(f.y.some((h,k)=>h-before[k]>.035&&k%(f.n+1)>f.n/2+10),'no new pile')
    // An open bucket in mid-air cannot acquire a load.
    s.boom=1;s.curl=1;s.joints=null;step('',.4)
