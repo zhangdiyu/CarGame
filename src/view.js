@@ -284,8 +284,8 @@ export class View{
     this.hemi.intensity=rain?1.21:1.04;this.hemi.groundColor.set(0xb4af99);this.rim.position.set(8,8,12);this.rim.intensity=.42;this.scene.fog.density=rain?.017:.014;this.rim.color.setHex(0xe4f1ff)
    }else {this.rim.position.set(5,8,-14);this.rim.color.setHex(0xffefcb)}
    if(l.mode==='patrol'||l.mode==='race'){
-     this.scene.fog.density=l.mode==='race'?.007:.004
-     this.sun.intensity=3.4;this.sun.color.setHex(0xffedd2)
+     this.scene.fog.density=l.mode==='race'?.007:.00285
+     this.sun.intensity=l.mode==='patrol'?3.81:3.4;this.sun.color.setHex(0xffedd2)
      this.hemi.color.setHex(0xc3e2ff);this.hemi.groundColor.setHex(0xc1aea2)
      this.hemi.intensity=1.4;this.rim.intensity=.23
    }
@@ -381,11 +381,18 @@ export class View{
      cam.position.copy(target).add(A.set(-sin(a)*7.6,3.1,cos(a)*7.6))
      fov=40;this.snap=true
    }
+   const station=s.patrol&&this.orbit?.spot
    if(s.patrol&&this.orbit){
      const {yaw,pitch,r}=this.orbit
-     target.set(s.x,s.y+1.32,s.z)
-     cam.position.set(s.x-sin(yaw)*r*cos(pitch),target.y+r*sin(pitch),s.z+cos(yaw)*r*cos(pitch))
-     fov=46
+     if(station){
+       cam.position.set(station.x,station.y,station.z)
+       target.copy(cam.position).add(A.set(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)).multiplyScalar(24))
+       fov=r
+     }else{
+       target.set(s.x,s.y+1.32,s.z)
+       cam.position.set(s.x-sin(yaw)*r*cos(pitch),target.y+r*sin(pitch),s.z+cos(yaw)*r*cos(pitch))
+       fov=46
+     }
    }
    if(s.sandbox&&(!far||!isDig||this.orbit)){
      const arm=s.yaw+(working?s.swing:0)
@@ -418,14 +425,18 @@ export class View{
    if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
    this.post.m.uniforms.pixelAngle.value=.00412*Math.tan(fov*PI/360)
    this.focus.lerp(target,this.snap||home?1:1-Math.exp(-dt*12))
-   this.world.clearCamera?.(cam.position,this.focus,s)
+   if(!station)this.world.clearCamera?.(cam.position,this.focus,s)
    cam.lookAt(this.focus);cam.updateMatrixWorld();this.snap=false
-   this.post.m.uniforms.focus.value=!home&&isDig&&far?3.6:cam.position.distanceTo(F.set(s.x,s.y+1,s.z))
+   this.post.m.uniforms.focus.value=station?24:!home&&isDig&&far?3.6:cam.position.distanceTo(F.set(s.x,s.y+1,s.z))
    if(s.sandbox)this.sun.position.set(s.x,s.y,s.z).addScaledVector(this.world.daylight.sun,43)
-   else if(s.patrol)this.sun.position.set(s.x-60,s.y+100,s.z+40)
+   else if(s.patrol){
+     const centre=station?target:s
+     this.sun.position.set(centre.x-44,centre.y+91,centre.z+68)
+   }
    else if(this.level.theme==='forest'||this.level.mode==='dig')this.sun.position.set(s.x-3.5,s.y+8.2,s.z-19)
    else this.sun.position.set(s.x-12,s.y+(this.level.theme==='dusk'?12:20),s.z+8)
-   this.sun.target.position.set(s.x,s.y,s.z)
+   if(station)this.sun.target.position.copy(target)
+   else this.sun.target.position.set(s.x,s.y,s.z)
    // Keep high shadow resolution at the tool edge. The aerial preset
    // centres a wider shadow map over the reeds, roofs and courtyard instead.
    const shadow=this.sun.shadow.camera,extent=this.aerial?81:s.patrol?37:s.race?32:19

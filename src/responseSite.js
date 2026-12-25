@@ -163,11 +163,12 @@ const locations=[
  [[2,1],[2,-1]],[[9,1],[-2,1],[-2,-1]]
 ]
 function position(root,m){
- const p=m.stop[1],[shift,side]=locations[m.index][m.stage]
+ const p=m.stop[1],[shift,kerb]=locations[m.index][m.stage]
  const crossing=m.index===4&&m.stage===0
  const {e}=nearest(crossing?[p[0]+1,p[1]+2]:p)
  const u=e.dx/e.length,v=e.dz/e.length
  const east=p[0]===district.hospital[0]&&p[1]===district.hospital[1]
+ const side=east?-1:kerb
  const offset=(e.road.width/2+(east?2.66:e.road.width<10?1.42:2.06))*side
  root.position.set(p[0]+shift*u-offset*v,east?.022:.118,p[1]+shift*v+offset*u)
  root.rotation.y=Math.atan2(v*side,-u*side)

@@ -22,7 +22,22 @@
 - 车库按 **U / LT**，从枫林路出发。可以自由巡游，按 **O / 手柄 X** 或点小地图展开全图。空闲时点击地图上的位置可导航到最近的道路，再次选点会改道。按 **C / RB** 换镜头，鼠标拖动和滚轮可环视与缩放。按 **G** 回车库。
 - **空格 / 手柄 A** 接单，**Y / 手柄 Y** 换单或交回当前任务。**F / LB** 打开警笛，附近车流会减速靠边。按绿色箭头前往目标，距目标 7 米内停稳 1.3 秒执行交接。开启辅助后，按住油门可沿任务或自选路线行驶，手动转向会暂时接管。自由巡游时不会自动选择目的地。
 - 事件包括街头接诊、冷链急件、赛场保障、院际转运和换班增援。碰撞、载客急刹和高速急转会扣除平稳分。冷链单在 125 秒内完成可多得 40 分，超时仍可送达。任务与交接位置均为虚构游戏内容。
-- 参考 [Google 地图的中山医院街区](https://www.google.com/maps/search/上海复旦大学附属中山医院) 的方位、比例尺及[医院公开导医信息](https://www.zs-hospital.sh.cn/jiuyi/channel/5269.html)。以枫林路与医学院路交叉口为原点，X 向东、Z 向南，1 个场景单位等于 1 米。手工近似重建约 1.4 × 1.25 公里范围内的主要道路，路网总里程约 10.36 公里。楼体、树木、路缘、门廊、车道和店铺为程序建模。支路、行车方向和院区出入口有简化。没有使用实测地形、谷歌街景或地图瓦片，不能用于现实导航。
+- 2.5 新增街景观察点。无任务、无导航时停车，点击 **街景** 切换观察点，或按 **1 / 2 / 3 / 4** 分别查看斜土路 3 号门、16 号楼门诊、医学院路天桥和枫林路住院部连廊。拖动环视，滚轮变焦，按 **C** 或点 **回到车上** 返回。观察时车辆位置不变。
+- 导航和急救任务的送达点设在斜土路 3 号门外的车道，接应人员在同侧路缘。清真路 7 号门为车库入口。院内道路仅供布景。
+
+#### 上海街区的建模依据
+
+以枫林路与医学院路交叉口为原点，X 向东、Z 向南，**1 个场景单位等于 1 米**。路网覆盖约 1.4 × 1.25 公里，中心线合计约 10.56 公里。楼体按现场照片和院区图推算比例，未经实地测绘。地图中的轮廓用于定位，不代表精确的地籍边界。
+
+| 位置 | 参考资料及可辨认的细节 |
+| --- | --- |
+| 东西院区 | [街区方位](https://www.google.com/maps/search/上海复旦大学附属中山医院)、[医院导医信息](https://www.zs-hospital.sh.cn/jiuyi/channel/5269.html)、[东院区交通示意图](https://imgpai.thepaper.cn/newpai/image/20260110/c406eb4f-8524-4066-8e8e-2f5f40d35e49.jpg)提供道路、楼号、连廊和出入口的相对关系 |
+| 斜土路 | [徐汇交警交通调整报道](https://www.thepaper.cn/newsDetail_forward_32360421)及[现场图](https://imgpai.thepaper.cn/newpai/image/20260110/80fc10ce-4035-4209-a0f6-3ddb0878fa14.jpg)用于定位 120 专用入口，重建岗亭、拱窗、围栏和黄网格 |
+| 16 号楼 | [主楼全景](https://www.shimadzu.com.cn/medical/minimallyinvasive/experience/05/img/pic01.jpg)和[门廊近照](https://sghimages.shobserver.com/img/catch/2024/09/15/3268d4f1-8d02-4a5a-aa98-5dd74e2eea4f.jpg)用于校准瓦檐、柱列、门匾、藻井和石狮 |
+| 西院区南端 | [医疗科研综合楼建设报道](https://www.cnr.cn/shanghai/tt/20210618/t20210618_525516257.shtml)及[楼体照片](https://news.ifeng.com/c/8Pmqb64RgKb)用于还原 8 号楼双翼和弧形裙房 |
+| 医学院路 | [上海建工项目回顾](https://www.10100.com/article/30219563)记载 A 楼两段不同圆心、半径 60 米的弧线。参考 SmartShanghai 的[街边门诊](https://images.smartshanghai.com.cn/uploads/repository/2020/07/31/66ba7a1e-d27a-4180-8578-b8ee6ecef197.jpeg)和[悬吊天桥](https://images.smartshanghai.com.cn/uploads/repository/2020/07/21/eee82e00-c860-4459-8fe0-caaae776b261.jpeg)实拍，设置玻璃幕墙、透光圆孔、桥腹、吊杆及人行道 |
+
+游戏仅使用自建立面和几何，运行时不读取在线地图、街景或照片。照片拍摄年份不同，楼高、开间、背立面、部分楼宇位置及路幅按比例估算。周边住宅和商铺按当地建筑类型生成，支路、交通规则和进出方向有简化。此场景用于游戏，不能用于现实导航。
 
 
 ## 鸣沙山与月牙泉
@@ -106,6 +121,7 @@ npm run build
 - src/main.js、view.js、ui.css 负责界面、镜头与渲染。src/american.js、chinese.js、fleet.js、machines.js、courier.js 定义车辆。
 - src/levels.js、scenery.js、natural.js、terrain.js、siteKit.js 和 surprises.js 负责地图、地形和小动物。src/dunes.js 和 quarry.js 生成沙海、月牙泉和自由作业场地。daylight.js 管理日照、反射环境和远景阴影。pavilion.js、oasis.js、walks.js 和 visitors.js 分别生成楼阁、植被、栈道和游人。src/drive.js、earth.js、mission.js 和 sound.js 负责控制、沙土、任务和声音。
 - tuning.js 定义车辆参数，circuit.js、speedway.js、racing.js、raceVisuals.js 负责赛道和比赛，district.js、shanghai.js、traffic.js、dispatch.js、responseSite.js 负责街区、交通、导航与交接。ambulance.js 和 medHud.js 连接场景与界面。
+- clinic20.js、fenglin.js、xietu.js 分别构建门诊综合楼、枫林路两侧院区与南侧主要建筑。neighborhood.js、planeTree.js 生成临街店面、住宅和梧桐。test-shanghai.mjs 检查尺度、车道、天桥和镜头净空。
 - test-racing.mjs 验证计圈、车辆对抗、漂移、氮气与不同难度。test-dispatch.mjs 覆盖路网连通性、改道、车流、限时和连续交接。
 - tests.mjs 验证 101 种车辆与关卡搭配。test-earth.mjs 检查六台工程车的地形切削、堆积和沙量守恒。test-rig.mjs 用键盘与模拟手柄验证 3 辆挖掘机的双杆、独立履带和手动装车。test-flow.mjs 验证图鉴、菜单、驾驶室相机、日照切换、阴影缓存、自由作业和关卡流程。它们使用内存输入和渲染替身，不覆盖实际 GPU、实体手柄或扬声器。
 - 运行时使用 Three.js，其许可见 THREE-LICENSE.txt 和 HTML 头部。

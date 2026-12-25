@@ -73,8 +73,8 @@ function button(index,value=1){
  assert(job.active&&s.speed===0&&nearest(position(s)).d<1e-6)
 }
 
-// Stay in the outside lane of Fenglin Road at the narrow Fengqing side
-// street. The closest centreline switches, but the asphalt stays continuous.
+// Stay in the outside lane of Fenglin Road across the narrower
+// Yixueyuan intersection. The closest centreline switches, but the asphalt stays continuous.
 {
  const {job,s,step,controls}=setup()
  const yaw=Math.atan2(31,-69),x=Math.sin(yaw),z=-Math.cos(yaw)
@@ -83,12 +83,31 @@ function button(index,value=1){
  let crossed=false
  for(let i=0;i<60;i++){
    step(undefined,false)
-   crossed||=job.street==='枫庆路'
+   crossed||=job.street==='医学院路'
    assert(Math.abs(-z*s.x+x*s.z-5.5)<1e-6)
  }
  assert(crossed)
 }
 console.log('PASS gamepad orders and partial throttle, manual steering override, reverse and junction continuity')
+
+// Approach the Xiaomuqiao turn from Yixueyuan. A car coming out of
+// the bend is still clear of our lane at first, but crosses it during
+// braking. The same car travelling away should not cause a slowdown.
+{
+ function approach(cars){
+   const {job,s,controls,dt}=setup(4,120)
+   Object.assign(s,{x:241.11,z:-102.56,yaw:-1.96,speed:13.8})
+   job.pin(district.hospital)
+   controls.keys.add('KeyW')
+   job.tick(dt,controls.read(dt),true,cars)
+   return s.gas
+ }
+ const car={x:232.53,z:-91.59,yaw:-.54,speed:1.43}
+ const free=approach([])
+ assert(approach([car])<free-.1)
+ assert.equal(approach([{...car,yaw:car.yaw+Math.PI}]),free)
+}
+console.log('PASS advance braking for crossing traffic at Xiaomuqiao Rd')
 
 // Leave the accelerator down throughout each job, including hand-offs,
 // hairpins and return legs. A new order still requires deliberate acceptance.

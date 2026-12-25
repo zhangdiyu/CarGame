@@ -5,18 +5,18 @@ const distance=(a,b)=>hypot(a[0]-b[0],a[1]-b[1])
 const at=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]
 const here=s=>[s.x,s.z]
 const heading=(a,b)=>atan2(b[0]-a[0],a[1]-b[1])
-export const patrolLevel={name:'上海 · 中山医院',mode:'patrol',theme:'shanghai',type:'med',weather:'sun',points:[[85,187],[65,140]]}
+export const patrolLevel={name:'上海 · 中山医院',mode:'patrol',theme:'shanghai',type:'med',weather:'sun',points:[[103,229],[83,182]]}
 export const calls=[
  {name:'街头接诊',brief:'接到伤员后平稳送院',stops:[
-   ['清真路接人',[241,40],'接诊'],['中山医院东院区',district.hospital,'送抵']]},
+   ['清真路接人',[241,40],'接诊'],['斜土路 3 号门',district.hospital,'送抵']]},
  {name:'冷链急件',brief:'到医学院取件，限时送达',limit:125,stops:[
    ['东安路取样',[-344,118],'取件'],['医学院路交接',[306,-129],'交接']]},
  {name:'赛场保障',brief:'先取装备，再去现场支援',stops:[
-   ['东院区取设备',district.hospital,'装载'],['枫林路南段',[260,614],'现场保障'],['斜土路交还设备',[255,283],'交还']]},
+   ['3 号门取设备',district.hospital,'装载'],['枫林路南段',[260,614],'现场保障'],['斜土路交还设备',[255,283],'交还']]},
  {name:'院际转运',brief:'乘客需要平稳行驶',stops:[
    ['平江路接人',[52,-117],'接诊'],['小木桥路送达',[350,128],'交接']]},
  {name:'换班增援',brief:'接上两名同事再返回医院',stops:[
-   ['小木桥路接人',[178,-177],'上车'],['医学院路接人',[395,-142],'上车'],['中山医院东院区',district.hospital,'送抵']]}
+   ['小木桥路接人',[178,-177],'上车'],['医学院路接人',[395,-142],'上车'],['斜土路 3 号门',district.hospital,'送抵']]}
 ]
 const junctions=new Map(),edges=[]
 function vertex(p){
@@ -128,9 +128,13 @@ function guidedThrottle(s,route,target,range,pedal,traffic){
    // The projected length of crossing traffic occupies more of our lane
    // than a car moving parallel to us. Look ahead for lateral motion too.
    const angle=c.yaw-s.yaw,u=cos(angle),v=sin(angle),flow=c.speed||0
-   const lead=max(0,flow*u),horizon=min(1.2,forward/max(4,s.speed-lead))
+   // A car emerging from a bend can cross our lane while we brake.
+   // Include the whole stopping interval plus a small reaction margin.
+   const lead=max(0,flow*u)
+   const horizon=min(2.5,max(s.speed/6.4+.6,forward/max(4,s.speed-lead)))
    const width=2*abs(u)+4.14*abs(v)
-   if(min(abs(side),abs(side+v*flow*horizon))>width)continue
+   const endSide=side+v*flow*horizon
+   if(side*endSide>0&&min(abs(side),abs(endSide))>width)continue
    const front=4.55*abs(u)+2.8*abs(v)
    speed=min(speed,Math.sqrt(lead*lead+12*max(0,forward-front)))
  }
