@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {V,put,box,ball,dispose,clamp,sin,cos,hypot,PI,abs,min,max,mix,rng} from './terrain.js'
-import {finishCar} from './natural.js'
+import {finishCar,tex} from './natural.js'
 import {wrap,dist} from './drive.js'
 const tmp=V(),F=V(),A=V(),dummy=new T.Object3D()
 function contact(){
@@ -11,16 +11,52 @@ function contact(){
  const a=new T.Mesh(new T.PlaneGeometry(3.4,5.1).rotateX(-PI/2),new T.MeshBasicMaterial({map:new T.CanvasTexture(cv),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}))
  return a
 }
+// Two low-resolution passes keep highlight bloom local. The scene stays
+// in linear light until the depth-aware lens and highlight rolloff.
+function glow(type){
+ const buffers=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{type,depthBuffer:false}))
+ const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,2)
+ const m=new T.ShaderMaterial({
+   uniforms:{source:{value:null},axis:{value:new T.Vector2()},first:{value:1}},
+   vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
+   fragmentShader:`varying vec2 v;uniform vec2 axis;uniform sampler2D source;uniform float first;
+   void main(){
+     vec3 sum=vec3(0.);
+     for(int i=-5;i<=5;i++){
+       float k=float(i);
+       vec3 c=texture2D(source,v+k*axis).rgb;
+       if(first>.5){
+         float peak=max(c.r,max(c.g,c.b));
+         c=min(c,vec3(4.))*smoothstep(.48,1.54,peak);
+       }
+       sum+=c*exp(-.105*k*k);
+     }
+     gl_FragColor=vec4(sum*.184,1.);
+   }`
+ })
+ scene.add(new T.Mesh(new T.PlaneGeometry(2,2),m))
+ return {output:buffers[1].texture,
+   resize(w,h){for(const b of buffers)b.setSize(max(1,Math.floor(w/5)),max(1,Math.floor(h/5)))},
+   draw(gl,src){
+     for(let i=0;i<2;i++){
+       const b=buffers[i]
+       m.uniforms.axis.value.set(i?0:1.3/b.width,i?1.3/b.height:0)
+       m.uniforms.first.value=1-i;m.uniforms.source.value=i?buffers[0].texture:src
+       gl.setRenderTarget(b);gl.render(scene,camera)
+     }
+   }}
+}
 function post(){
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,2)
- const m=new T.ShaderMaterial({uniforms:{src:{value:null},depthMap:{value:null},focus:{value:10},pixel:{value:new T.Vector2()},home:{value:0},luma:{value:1}},
+ const m=new T.ShaderMaterial({uniforms:{bloom:{value:null},sunUv:{value:new T.Vector3()},range:{value:248},forest:{value:0},src:{value:null},depthMap:{value:null},focus:{value:10},pixel:{value:new T.Vector2()},home:{value:0},luma:{value:1}},
  vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
- fragmentShader:`varying vec2 v;uniform sampler2D src;uniform sampler2D depthMap;uniform vec2 pixel;uniform float home,luma,focus;
- float readZ(vec2 uv){return (.15*248.)/(248.-texture2D(depthMap,uv).r*(248.-.15));}
+ fragmentShader:`varying vec2 v;uniform sampler2D src;uniform sampler2D depthMap;uniform vec2 pixel;uniform float home,luma,focus,range,forest;
+ uniform sampler2D bloom;uniform vec3 sunUv;
+ float readZ(vec2 uv){return (.15*range)/(range-texture2D(depthMap,uv).r*(range-.15));}
  void main(){
  vec2 q=v-.5; float z=readZ(v);
  float depthBlur=smoothstep(.19,.81,abs(z-focus)/max(1.,z));
- float amount=mix(.38,1.23,home)*depthBlur;
+ float amount=mix(.124+.24*forest,.45,home)*depthBlur;
  vec3 c=texture2D(src,v).rgb;vec3 b=c*1.5;float w=1.5;
  if(amount>.012){
   for(int i=0;i<12;i++){
@@ -37,13 +73,37 @@ function post(){
    float a=float(i)*2.4;
    vec2 d=vec2(cos(a),sin(a))*(.85+.55*float(i));
    float h=z-readZ(v+pixel*d);
-   occ+=smoothstep(.045,.22,h)*(1.-smoothstep(.24,1.13,h));
+   occ+=smoothstep(.028,.19,h)*(1.-smoothstep(.24,1.13,h));
   }
-  c*=1.-.046*occ;
+  c*=1.-.054*occ;
  }
- float gray=dot(c,vec3(.21,.72,.07));c=mix(vec3(gray),c,1.105);
- c*=1.018-.41*dot(q,q);
- c*=luma*vec3(1.025,1.012,.997);
+ // The sun is projected from the same direction as the shadow camera.
+ // Light leaks through visible gaps only. Nearby subjects stay in focus.
+ vec3 light=texture2D(bloom,v).rgb;
+ c+=light*(.16+forest*.19);
+ if(sunUv.z>.001){
+   vec2 dir=sunUv.xy-v;
+   float halo=exp(-dot(dir,dir)*2.8)*sunUv.z;
+   float scattering=0.;
+   for(int i=1;i<=9;i++){
+     vec2 uv=v+dir*(float(i)*.066);
+     float path=smoothstep(7.,52.,readZ(uv));
+     scattering+=path*clamp(texture2D(bloom,uv).g*1.4+.18,0.,1.);
+   }
+   c+=vec3(1.,.767,.441)*halo*(.045+.038*scattering)*smoothstep(1.,12.,z);
+ }
+ // Neutral highlight rolloff after linear light accumulation.
+ c=max(vec3(0.),c*luma);
+ float peak=max(c.r,max(c.g,c.b));
+ if(peak>.67){
+   float rolled=1.-.1089/(peak-.34);
+   c*=rolled/peak;
+   c=mix(c,vec3(rolled),.14*(1.-exp(.67-peak)));
+ }
+ float gray=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(gray),c,.936-forest*.037);
+ c*=mix(vec3(.969,.982,1.021),vec3(1.024,1.008,.976),smoothstep(.025,.75,gray));
+ c*=.93+.105*smoothstep(.015,.37,gray);
+ c*=1.006-.25*dot(q,q);
  gl_FragColor=vec4(max(c,vec3(0.)),1.);
  #include <colorspace_fragment>
  }`})
@@ -67,10 +127,13 @@ export class View{
   this.head=put(scene,new T.SpotLight(0xffedac,0,22,.67,.64,1.35));scene.add(this.head.target)
   this.fill=put(scene,new T.PointLight(0xffce70,0,7))
   this.post=post()
-  this.target=new T.WebGLRenderTarget(1,1,{samples:this.gl.capabilities.isWebGL2?4:0})
+  const hdr=this.gl.capabilities.isWebGL2&&this.gl.extensions?.has('EXT_color_buffer_float')
+  this.target=new T.WebGLRenderTarget(1,1,{samples:this.gl.capabilities.isWebGL2?(hdr?2:4):0,type:hdr?T.HalfFloatType:T.UnsignedByteType})
+  this.glow=glow(this.target.texture.type)
+  this.post.m.uniforms.bloom.value=this.glow.output
   this.target.depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
   this.post.m.uniforms.depthMap.value=this.target.depthTexture
-  this.target.texture.colorSpace=T.SRGBColorSpace
+  this.target.texture.colorSpace=hdr?T.LinearSRGBColorSpace:T.SRGBColorSpace
   this.post.m.uniforms.src.value=this.target.texture
   this.scale=1;this.samples=0;this.slow=0;this.focus=V();this.zoom=0;this.light=false;this.resize()
   this.effects()
@@ -90,6 +153,7 @@ export class View{
    const w=innerWidth,h=innerHeight,px=this.size()
    this.gl.setPixelRatio(px);this.gl.setSize(w,h,false)
    this.target.setSize(this.light?1:Math.floor(w*px),this.light?1:Math.floor(h*px))
+   this.glow.resize(this.target.width,this.target.height)
    this.camera.aspect=w/h;this.camera.updateProjectionMatrix()
    this.post.m.uniforms.pixel.value.set(.00206*h/w,.00206)
  }
@@ -115,15 +179,15 @@ export class View{
  weather(s,dt,mission){
    let {x,y,z,yaw,time:t}=s,cl=this.level.theme,wet=this.level.weather==='rain',snow=cl==='snow',wind=cl==='autumn',flower=cl==='blossom',night=cl==='night'
    const m=this.motes
-   m.count=wet?610:snow?496:wind||flower?138:80
+   m.count=s.sandbox?0:wet?435:snow?496:wind||flower?138:80
    m.material.color.set(wet?0xcde9ff:snow?0xffffff:wind?0xff9932:flower?0xffbadc:night?0xffe150:0xfff8bc)
-   m.material.opacity=wet?.39:snow?.88:wind||flower?.83:night?.88:.55
+   m.material.opacity=wet?.217:snow?.88:wind||flower?.83:night?.88:.55
    for(let i=0;i<m.count;i++){
     let [a,b,c,k]=this.winds[i],speed=wet?1.43:snow?.16:wind||flower?.09:-.015
     let dx=((a+t*(wind?.144:.004)+sin(t+b*6)*.025)%1-.5)*31,dz=(c-.5)*31
     dummy.position.set(x+dx,y+((b-speed*t)%1+1)%1*11-1,z+dz)
-    let size=(.5+k)* (snow?.05:wet?.014:wind||flower?.068:.025)
-    dummy.scale.set(size,wet?.24:size*(wind?2.2:1),size);dummy.rotation.set(0,0,wet?-.12:wind?t*3+a*5:0)
+    let size=(.5+k)* (snow?.05:wet?.0065:wind||flower?.068:.025)
+    dummy.scale.set(size,wet?.13:size*(wind?2.2:1),size);dummy.rotation.set(0,0,wet?-.12:wind?t*3+a*5:0)
     dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix)
    }
    m.instanceMatrix.needsUpdate=true
@@ -163,7 +227,11 @@ export class View{
    if(this.world)dispose(this.world.group)
    this.level=l;this.world=w;this.scene.add(w.group)
    let night=l.theme==='night',rain=l.weather==='rain',dusk=l.theme==='dusk'
-   this.home=l.mode==='home';this.snap=true;this.bits=[]
+   this.home=l.mode==='home';this.snap=true;this.bits=[];this.orbit=null;this.aerial=false
+   this.scene.background=l.mode==='pit'?null:w.background||null
+   this.camera.far=l.mode==='pit'?680:248;this.camera.updateProjectionMatrix()
+   this.post.m.uniforms.range.value=this.camera.far
+   this.post.m.uniforms.forest.value=l.theme==='forest'||l.mode==='dig'?1:0
    this.sun.color.set(night?0xa4c9ff:rain?0xcfe4ff:dusk?0xffb366:0xffefd2)
    this.sun.intensity=night?1.03:rain?1.43:dusk?2.5:2.24
    this.hemi.color.set(night?0x809de9:rain?0xd2e4ff:dusk?0xffdecf:0xfffcf7)
@@ -171,20 +239,28 @@ export class View{
    this.hemi.intensity=night?1.06:rain?1.91:1.59
    this.rim.intensity=night?.44:dusk?1.3:.74
    this.scene.fog=new T.FogExp2(w.fogColor,night?.045:rain?.03:l.theme==='forest'?.014:.024)
-   if(l.theme==='forest'){
-    this.sun.color.set(rain?0xdcefff:0xffedcd);this.sun.intensity=rain?1.18:2.65
-    this.hemi.intensity=rain?1.48:1.11;this.hemi.groundColor.set(0xb4af99);this.rim.position.set(8,8,12);this.rim.intensity=1.05;this.rim.color.setHex(0xe4f1ff)
+   if(l.theme==='forest'||l.mode==='dig'){
+    this.sun.color.set(rain?0xfff3db:0xffe2ae);this.sun.intensity=rain?2.42:3.68
+    this.hemi.intensity=rain?1.21:1.04;this.hemi.groundColor.set(0xb4af99);this.rim.position.set(8,8,12);this.rim.intensity=.55;this.scene.fog.density=rain?.017:.014;this.rim.color.setHex(0xe4f1ff)
    }else {this.rim.position.set(5,8,-14);this.rim.color.setHex(0xffefcb)}
+   if(l.mode==='pit'){
+     this.sun.color.setHex(0xffe8ce);this.sun.intensity=4.42
+     this.hemi.color.setHex(0xbcd9fc);this.hemi.groundColor.setHex(0xc2a482)
+     this.hemi.intensity=1.04;this.rim.intensity=.216
+     this.scene.fog.density=.0043
+   }
+   this.post.m.uniforms.luma.value=l.mode==='pit'?.92:1
    this.post.m.uniforms.home.value=this.home?1:0
  }
  setModel(model){
    if(this.model)dispose(this.model.root)
-   finishCar(model.root);this.model=model;this.scene.add(model.root);this.snap=true
+   finishCar(model.root,this.world?.background||tex.canopy);this.model=model;this.scene.add(model.root);this.snap=true
  }
  pose(s,dt){
    let car=this.model.root
    car.position.set(s.x,s.y,s.z);car.rotation.order='YXZ';car.rotation.set(s.pitch,-s.yaw,s.roll)
    this.model.update(dt,s)
+   this.contact.visible=!s.sandbox
    this.contact.scale.z=s.type==='med'&&s.real?1.16:1
    this.contact.position.set(s.x,s.y+.032,s.z);this.contact.rotation.order='YXZ';this.contact.rotation.set(s.pitch*.88,-s.yaw,s.roll*.85)
  }
@@ -211,6 +287,18 @@ export class View{
      A.set(s.x-sin(a)*offset,s.y+lift,s.z+cos(a)*offset)
      cam.position.lerp(A,this.snap?1:1-Math.exp(-dt*9.3))
    }
+   if(!home&&!s.machine&&view===0){
+     // A low telephoto tracking shot, retaining the road above the vehicle.
+     const rear=s.camYaw-.17,range=(s.type==='post'?9.95:10.16)*max(1,1.25/aspect)
+     const eye=this.world.height
+     A.set(s.x-sin(rear)*range,s.y+3.29+abs(s.speed)*.037,s.z+cos(rear)*range)
+     target.y=s.y+(s.type==='post'?1.27:1.18)
+     for(let j=1;j<=10;j++){
+       const u=j/10,h=eye(mix(target.x,A.x,u),mix(target.z,A.z,u))
+       A.y=max(A.y,target.y+(h+.43-target.y)/u)
+     }
+     cam.position.copy(A);fov=33
+   }
    if(!home&&isDig&&far&&this.model.cabinEye){
      const a=s.yaw+s.swing+.21
      this.model.cabinEye.getWorldPosition(cam.position)
@@ -224,13 +312,55 @@ export class View{
      cam.position.copy(target).add(A.set(-sin(a)*7.6,3.1,cos(a)*7.6))
      fov=40;this.snap=true
    }
+   if(s.sandbox&&(!far||!isDig||this.orbit)){
+     const arm=s.yaw+(working?s.swing:0)
+     const q=this.orbit,side=view===3
+     const az=q?.yaw??(side?arm-1.38:working?arm-.955:s.camYaw-.45)
+     const pitch=q?.pitch??(high?1.16:side?.21:working?.173:far?.5:.233)
+     const r=(q?.r??(high?21:side?6.9:working?9.56:far?12:8.1))*max(1,1.22/aspect)
+     const look=working?1.52:1.12
+     target.set(s.x+sin(arm)*look,s.y+(high?.36:working?1.11:1.19),s.z-cos(arm)*look)
+     const point=this.world.height
+     const viewHeight=point(target.x,target.z)
+     target.y=max(target.y,viewHeight+.28)
+     A.set(target.x-sin(az)*r*cos(pitch),target.y+sin(pitch)*r,target.z+cos(az)*r*cos(pitch))
+     // Maintain an unobstructed sight line when the camera swings uphill.
+     for(let j=2;j<=14;j++){
+       const u=j/14,h=point(mix(target.x,A.x,u),mix(target.z,A.z,u))
+       A.y=max(A.y,target.y+(h+.23-target.y)/u)
+     }
+     cam.position.copy(A)
+     fov=high?51:side?41:45
+   }
+   if(s.sandbox&&this.aerial){
+     const k=max(1,1.46/aspect)
+     target.set(-31,8.9,-8)
+     cam.position.set(-31+40*k,8.9+16.1*k,-8+43*k)
+     fov=44
+   }
    if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
    this.focus.lerp(target,this.snap||home?1:1-Math.exp(-dt*12))
    cam.lookAt(this.focus);cam.updateMatrixWorld();this.snap=false
    this.post.m.uniforms.focus.value=!home&&isDig&&far?3.6:cam.position.distanceTo(F.set(s.x,s.y+1,s.z))
-   if(this.level.theme==='forest')this.sun.position.set(s.x-8,s.y+17,s.z-14)
+   if(s.sandbox)this.sun.position.set(s.x-37,s.y+17.3,s.z+12.87)
+   else if(this.level.theme==='forest'||this.level.mode==='dig')this.sun.position.set(s.x-3.5,s.y+8.2,s.z-19)
    else this.sun.position.set(s.x-12,s.y+(this.level.theme==='dusk'?12:20),s.z+8)
    this.sun.target.position.set(s.x,s.y,s.z)
+   // Keep high shadow resolution at the tool edge. The aerial preset
+   // centres a wider shadow map over the reeds, roofs and courtyard instead.
+   const shadow=this.sun.shadow.camera,extent=this.aerial?36:19
+   if(shadow.right!==extent){
+     Object.assign(shadow,{left:-extent,right:extent,bottom:-extent,top:extent,far:this.aerial?135:85})
+     shadow.updateProjectionMatrix()
+   }
+   if(this.aerial){
+     this.sun.target.position.set(-31,0,-8)
+     this.sun.position.set(-86.2,25.8,11.2)
+   }
+   const sunUv=this.post.m.uniforms.sunUv.value
+   sunUv.subVectors(this.sun.position,this.sun.target.position).normalize().multiplyScalar(60).add(cam.position).project(cam)
+   const visible=sunUv.z<1&&sunUv.z>0&&this.level.weather!=='rain'&&!s.sandbox
+   sunUv.set(.5+.5*sunUv.x,.5+.5*sunUv.y,visible?clamp(1.9-abs(sunUv.x))*clamp(2.35-abs(sunUv.y)):0)
    const night=this.level.theme==='night'
    this.head.position.set(s.x+sin(s.yaw)*1.6,s.y+1.05,s.z-cos(s.yaw)*1.6)
    this.head.target.position.set(s.x+sin(s.yaw)*8.5,s.y-.31,s.z-cos(s.yaw)*8.5)
@@ -241,7 +371,7 @@ export class View{
    else this.gl.shadowMap.autoUpdate=true
    this.lastShadow=s.yaw
    if(this.light){gl.setRenderTarget(null);gl.render(scene,cam)}
-   else {gl.setRenderTarget(this.target);gl.render(scene,cam);gl.setRenderTarget(null);gl.render(this.post.scene,this.post.camera)}
+   else {gl.setRenderTarget(this.target);gl.render(scene,cam);this.glow.draw(gl,this.target.texture);gl.setRenderTarget(null);gl.render(this.post.scene,this.post.camera)}
  }
  project(x,y,z){return tmp.set(x,y,z).project(this.camera)}
 }

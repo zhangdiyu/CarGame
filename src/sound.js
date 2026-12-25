@@ -19,7 +19,7 @@ export class ToySounds{
   let buf=this.noiseBuf=a.createBuffer(1,a.sampleRate*2,a.sampleRate),data=buf.getChannelData(0)
   for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
   this.channels={}
-  for(let [id,type,f] of [['motor','triangle',61],['whirr','sine',127],['tread','noise',670],['wind','noise',260],['water','noise',3100],['gear','triangle',280],['siren','sine',690],['rain','noise',4800]]){
+  for(let [id,type,f] of [['motor','triangle',61],['whirr','sine',127],['tread','noise',670],['wind','noise',260],['water','noise',3100],['sand','noise',980],['gear','triangle',280],['siren','sine',690],['rain','noise',4800]]){
     let n,src,volume=a.createGain();volume.gain.value=0;volume.connect(master)
     if(type==='noise'){
       src=a.createBufferSource();src.buffer=buf;src.loop=true;n=a.createBiquadFilter()
@@ -75,6 +75,7 @@ export class ToySounds{
    ctl('motor',hz+2*Math.sin(24*t),(.029+.066*v)*(1+.16*Math.sin(51*t)))
    ctl('whirr',hz*2.01,.017+.018*v)
    ctl('tread',heavy?565:s.surface==='street'?460:1250,v*(heavy?.132:.044)*(.72+.28*Math.sin(120*t)))
+   ctl('sand',930+1400*(s.falling||0),.14*(s.falling||0)+.095*(s.resistance||0),.08)
    ctl('gear',251+20*Math.cos(t*20),s.hydraulic?.048:0)
    ctl('wind',s.weather==='wind'?460:860,(s.weather==='wind'?.09:.016)+v*.039)
    ctl('rain',3350,s.weather==='rain'?.043:0)

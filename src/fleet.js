@@ -28,23 +28,27 @@ const designs=[
 ]
 export const fleet=designs.map(([id,name,desc,color],i)=>({id,name,desc,color,type:i<12?'med':i<16?'police':'fire'}))
 
-const pi=Math.PI, half=pi/2, black='#1a2636', rubber='#232936', tread='#343c47',
-  silver='#b1c3ca', chrome='#e6eef1', glass='#175983', sky='#4296bf', pale='#91dbef',
+const pi=Math.PI, half=pi/2, black='#16191b', rubber='#171716', tread='#252422',
+  silver='#b1c3ca', chrome='#e6eef1', glass='#15232a', sky='#223138', pale='#5a707a',
   amber='#ffac1a', ruby='#fc2039', cobalt='#1473ff', white='#ffffff'
 
 // A small indexed mesh builder. Moving parts get separate batches. Paint
 // colours are vertex data, so even the grille, badges and screws share a draw.
 function painter(parent,material) {
-  const pos=[],norm=[],col=[],index=[]
+  const pos=[],norm=[],col=[],coating=[],index=[]
+  let rough=.28,metalness=.09
   const mat=new THREE.Matrix4(), p=new THREE.Vector3(), n=new THREE.Vector3(), c=new THREE.Color()
   function at(color,x,y,z,rx=0,ry=0,rz=0){
     c.set(color)
+    if(color===rubber||color===tread||color===black){rough=color===black?.56:.86;metalness=.012}
+    else if(color===chrome||color===silver){rough=color===chrome?.14:.31;metalness=.88}
+    else {rough=.289;metalness=.085}
     mat.makeRotationFromEuler(new THREE.Euler(rx,ry,rz,'YXZ')).setPosition(x,y,z)
   }
   function vertex(x,y,z,a,b,d){
     p.set(x,y,z).applyMatrix4(mat)
     n.set(a,b,d).transformDirection(mat)
-    pos.push(p.x,p.y,p.z);norm.push(n.x,n.y,n.z);col.push(c.r,c.g,c.b)
+    pos.push(p.x,p.y,p.z);norm.push(n.x,n.y,n.z);col.push(c.r,c.g,c.b);coating.push(rough,metalness)
   }
   function quad(i,j,k,l){index.push(i,j,k,i,k,l)}
   function box(color,x,y,z,w,h,d,r=0,rx=0,ry=0,rz=0){
@@ -107,6 +111,7 @@ function painter(parent,material) {
     const g=new THREE.BufferGeometry()
     for(const [key,data] of [['position',pos],['normal',norm],['color',col]])
       g.setAttribute(key,new THREE.Float32BufferAttribute(data,3))
+    if(material.userData.mixedFinish)g.setAttribute('finish',new THREE.Float32BufferAttribute(coating,2))
     g.setIndex(index)
     const mesh=new THREE.Mesh(g,material)
     mesh.castShadow=mesh.receiveShadow=true;parent.add(mesh)
@@ -116,7 +121,8 @@ function painter(parent,material) {
 }
 
 export function makeFleet(spec){
-  const [id,,,paint,body,style,L,W,H,R,hood,rake,cabEnd]=designs.find(d=>d[0]===spec.id)||designs[0]
+  const [id,,,paint,body,style,length,W,H,R,hood,rake,cabEnd]=designs.find(d=>d[0]===spec.id)||designs[0]
+  const L=length*(spec.type==='fire'?1.23:spec.type==='police'?1.18:1.158)
   const root=new THREE.Group()
   root.name=id
   const inStyle=(...names)=>names.includes(style)
@@ -132,8 +138,9 @@ export function makeFleet(spec){
   const roof=truck?Math.min(H,fire?1.71:1.665):H
   const wind=front+hood,top=wind+rake,bed=cabEnd+.035,mid=(bed+back)/2,len=back-bed
   const track=X-(tough?.091:.128)
-  const finishMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.38,metalness:.115})
-  const paneMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.18,metalness:.24})
+  const finishMat=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.285,metalness:.095,clearcoat:.57,clearcoatRoughness:.17})
+  finishMat.userData.mixedFinish=true
+  const paneMat=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.095,metalness:.18,ior:1.52,clearcoat:.95,clearcoatRoughness:.069})
   const steadyMat=new THREE.MeshBasicMaterial({vertexColors:true})
   const main=painter(root,finishMat),panes=painter(root,paneMat),bulbs=painter(root,steadyMat)
   const {box:b,cyl:c,panel}=main
@@ -180,18 +187,19 @@ export function makeFleet(spec){
       const {box,cyl,finish}=painter(wheel,finishMat)
       const width=tough?.354:.29
       const ring=(color,r,w,offset=0,n=24)=>cyl(color,s*offset,0,0,R*r,w,0,half,n)
-      ring(rubber,.947,width)
+      ring(rubber,.974,width,0,48)
       ring(black,.816,width+.018)
       ring(tough?black:silver,.65,width+.031)
       ring(tough?silver:chrome,.56,width+.046)
       ring(black,.459,width+.052)
-      ring(tough?gold:paint,.247,width+.076)
+      ring(silver,.247,width+.076)
       ring(chrome,.138,width+.088)
-      for(let j=0;j<18;j++){
-        const a=j*pi/9
-        box(tread,0,R*.949*Math.cos(a),R*.949*Math.sin(a),width+.01,R*.099,R*.25,0,a)
-        if(j%3===0){
-          box(chrome,s*(width/2+.029),R*.375*Math.cos(a),R*.375*Math.sin(a),.021,R*.252,R*.14,0,a)
+      for(let j=0;j<48;j++){
+        const a=j*pi/24
+        for(let row of [-1,1])box(tread,row*width*.262,R*.981*Math.cos(a),R*.981*Math.sin(a),width*.463,R*.038,R*.087,0,a,.24*row)
+        if(j%6===0){
+          box(silver,s*(width/2+.029),R*.375*Math.cos(a),R*.375*Math.sin(a),.021,R*.252,R*.116,0,a)
+          cyl(chrome,s*(width/2+.041),R*.204*Math.cos(a),R*.204*Math.sin(a),R*.039,.025,0,half,6)
         }
       }
       finish()
@@ -205,8 +213,8 @@ export function makeFleet(spec){
   const split=truck||pickup
   const noseW=side*2
   const sill=R*2+.026
-  b(cabColor,0,(low+belt)/2,split?cabMid:0,noseW-.135,belt-low,split?cabLength:L,round?.138:.086)
-  b(cabColor,0,(sill+belt)/2,split?cabMid:0,noseW,belt-sill+.015,split?cabLength:L,round?.084:.054)
+  b(cabColor,0,(low+belt)/2,split?cabMid:0,noseW-.135,belt-low,split?cabLength:L,round?.077:.055)
+  b(cabColor,0,(sill+belt)/2,split?cabMid:0,noseW,belt-sill+.015,split?cabLength:L,round?.056:.038)
   if(split){
     b(fire?paint:body,0,(low+belt)/2,mid,W-.134,belt-low,len,.072)
     b(fire?paint:body,0,(sill+belt)/2,mid,W,belt-sill+.01,len,.052)
@@ -247,9 +255,7 @@ export function makeFleet(spec){
     function onGlass(color,x,u,width,h,tilt=0,out=.086){
       panes.box(color,x,belt+a/2+u*Math.cos(slope)+out*Math.sin(slope),center+u*Math.sin(slope)-out*Math.cos(slope),width,h,.008,0,slope,0,tilt)
     }
-    onGlass(sky,0,height*.258,frame*2-.229,height*.185)
-    onGlass(pale,-frame*.644,.022,.047,height*.535,-.41)
-    onGlass(pale,-frame*.531,.021,.019,height*.535,-.41)
+    onGlass(sky,0,height*.411,frame*2-.229,height*.059)
     for(const s of sides)onGlass(black,s*frame*.45,-height*.336,frame*.62,.02,.12,.095)
     if(retro||fire)onGlass(trim,0,0,.051,height,0,.104)
     if(rearSlant){

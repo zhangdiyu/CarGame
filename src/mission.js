@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {V,put,ball,box,PI,abs,hypot,min,max,clamp,mix,sin,cos,bake,rng,dispose} from './terrain.js'
-import {sandbank} from './earth.js'
+import {Earthwork,trainingGround,trailer} from './earth.js'
 import {jobCart,jobRocks,jobLogs,jobKit} from './siteKit.js'
 import {wrap,dist} from './drive.js'
 const amber=0xffba18,orange=0xff6539,cream=0xfff4d8,red=0xec3e34,metal=0x31465b,water=0x30beed
@@ -124,10 +124,14 @@ export class Mission{
        }
      }else if(mode==='dig'){
        if(i===0){
-         this.deposits=(l.deposits||[p]).map((site,j)=>({p:site,obj:this.add(sandbank(l.seed+j),site),y:h(...site)}))
-         this.sand=obj=this.deposits[0].obj
+         this.field=trainingGround(root,w,l,p)
+         obj=this.field.mesh
+         this.deposits=(l.deposits||[p]).map(site=>({p:site,obj,y:h(...site)}))
+       }else {
+         obj=this.add(jobCart(),p)
+         this.cart=trailer(root,p[0],p[1],y)
+         this.cartLoad=this.cart.field.mesh
        }
-       else {obj=this.add(jobCart(),p);this.cartLoad=this.add(soil(),p,.64);this.cartLoad.scale.set(.44,.12,.46);this.cartLoad.visible=false}
      }else if(mode==='plow'&&!last){
        obj=this.add(soil(true),p);obj.scale.set(1.65,1.24,.85)
      }else if(!last){
@@ -157,11 +161,13 @@ export class Mission{
      }
    }
    if(mode==='dig'){
-     const sand=this.bucket=put(this.model.loadAnchor,soil())
+     this.soil=new Earthwork(this.field,root,this.model,this.cart,l.seed)
+     this.bucket=this.soil.payload.mesh
+     this.credited=0
      this.dropMark=ring(this.root,0,0,0,.34,0xffe783)
      this.dropMark.material.transparent=true;this.dropMark.material.opacity=.86
      this.dropMark.material.depthWrite=false
-     sand.scale.set(.245,.31,.25);sand.visible=false
+
    }
    if(mode!=='push'&&mode!=='dig'){
      for(let i=0;i<3;i++){
@@ -246,11 +252,11 @@ export class Mission{
    if(this.mode==='dig'){
      if(this.free&&this.step===this.count){
        this.step=0;this.cycle++
-       for(const site of this.deposits){site.obj.userData.restore();site.obj.scale.y=1}
+       this.field.reset();this.cart.field.reset();this.credited=this.soil.delivered
        this.cartLoad.visible=false;this.emit('hint','第 '+this.cycle+' 车装好啦，接着挖！')
      }
      const next=this.deposits[this.step%this.deposits.length]
-     this.sand=next.obj;Object.assign(this.targets[0],next)
+     Object.assign(this.targets[0],next)
    }
    if(this.step>=this.count)this.win()
  }
@@ -281,39 +287,33 @@ export class Mission{
    if(this.manualFrom){
       let dest=this.model.solve(f[2],f[3],f[4])
       for(let j of ['boom','stick','curl'])s.joints[j]=mix(this.manualFrom[j],dest[j],u*u*(3-2*u))
-      s.curl=clamp((.08-s.joints.boom-s.joints.stick-s.joints.curl)/1.4)
+      s.curl=clamp((.08-s.joints.boom-s.joints.stick-s.joints.curl)/1.81)
       if(u>=1){this.manualFrom=null;s.joints=null}
    }
    if(u>=1){this.frames.shift();if(this.frames.length)this.beginFrame()
      else {s.auto=0;this.animTime=0}}
  }
- dig(){
-    let {s,model,targets:[d,c]}=this
-    model.tip.getWorldPosition(A)
-    const atCart=dist(A,c.p)<1.88&&A.y>c.y+.75,atSand=dist(A,d.p)<1.69
-    this.dropMark.position.set(A.x,this.got&&atCart?c.y+1.19:atSand?d.y+max(.13,1.1-dist(A,d.p)*.48)*this.sand.scale.y:this.w.height(A.x,A.z)+.073,A.z)
-    this.dropMark.visible=!s.auto&&s.work
-    this.dropMark.material.color.set((this.got?atCart:atSand&&A.y<d.y+.79)?0x24ffaa:0xffa418)
-    if(!this.got){
-      if(s.curl<.32&&A.y<d.y+.79&&dist(A,d.p)<1.69){
-        this.cut=true;this.groove=[A.x-d.p[0],A.z-d.p[1]]
-      }
-      if(A.y>d.y+1.05||dist(A,d.p)>2.6)this.cut=false
-      if(this.cut&&s.curl>.58){
-        this.got=true;this.cut=false;this.bucket.visible=true;s.load=1
-        this.emit('sand',d.p)
-        this.sand.userData.dig(...this.groove)
-        this.sand.scale.y=this.level.deposits?.62:this.step?.47:.81
-      }
-    }else if(s.curl<.27){
-      if(atCart){
-       this.cartLoad.visible=true;this.cartLoad.scale.y=.12+.75*(this.step+1)/this.count;this.emit('unload',c.p)
-       this.got=false;this.bucket.visible=false;s.load=0;this.next()
-      }else{
-       this.got=false;this.bucket.visible=false;s.load=0;this.sand.userData.restore();this.sand.scale.y=this.level.deposits?1:this.step?.81:1
-       this.emit('hint','沙子滑落了，再挖一铲吧')
-      }
-    }
+ dig(dt){
+   const {soil,s,model,targets:[d,c]}=this
+   model.tip.getWorldPosition(A)
+   const ground=this.field.sample(A.x,A.z)
+   const atCart=abs(A.x-c.p[0])<.91&&abs(A.z-c.p[1])<1.07
+   this.dropMark.position.set(A.x,atCart?this.cart.field.sample(A.x,A.z)+.04:ground+.04,A.z)
+   this.dropMark.visible=!s.auto&&s.work
+   this.dropMark.material.color.set((this.got?atCart:ground>A.y-.08)?0x60bfae:0xd9a55e)
+   soil.update(dt,s)
+   this.cut=soil.engaged
+   if(!this.got&&s.load>.075&&s.curl>.49){
+     this.got=true;this.emit('sand',d.p)
+   }
+   if(s.load<.001)this.got=false
+   // Only material that actually crosses the bed counts, never an
+   // uncurl command or the tip passing through a target radius.
+   const arrived=soil.delivered-this.credited
+   if(!this.got&&soil.air.volume<1e-6&&arrived>=soil.payload.capacity*.17){
+     this.credited=soil.delivered
+     this.emit('unload',c.p);this.next()
+   }
  }
  alignRocks(renew=false){
    const [start,p]=this.level.points
@@ -395,7 +395,7 @@ export class Mission{
      o.m.rotation.y=s.time*2;o.m.position.y=o.base+.116*sin(s.time*3.1)
      if(dist(s,o.p)<1.54){o.m.visible=false;this.found++;this.emit('coin',o.p)}
    }
-   if(mode==='dig'){this.dig();return}
+   if(mode==='dig'){this.dig(dt);return}
    if(mode==='push'){this.push();return}
    if(mode==='ducks'){
     let x=s.x-sin(s.yaw)*1.52,z=s.z+cos(s.yaw)*1.52

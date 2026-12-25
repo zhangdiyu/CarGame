@@ -2,12 +2,12 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 export const machines = [
-  { id:'bumble', type:'dozer', name:'小黄蜂', desc:'宽宽的铲子推沙山', color:'#ffb51c' },
-  { id:'orca', type:'dozer', name:'蓝鲸号', desc:'弯弯的铲子聚沙子', color:'#13b8b3' },
-  { id:'rhino', type:'dozer', name:'火焰犀牛', desc:'双排气管大推土机', color:'#fb5538' },
-  { id:'tiger', type:'digger', name:'小老虎', desc:'大爪子一把挖满', color:'#ff981c' },
-  { id:'sprout', type:'digger', name:'豆豆龙', desc:'圆鼓鼓的绿挖机', color:'#8fcf30' },
-  { id:'shark', type:'digger', name:'深海鲨鱼', desc:'蓝色长臂挖宝藏', color:'#338bff' }
+  { id:'bumble', type:'dozer', name:'DT 160', desc:'履带式推土机 · 直铲', color:'#dba125' },
+  { id:'orca', type:'dozer', name:'DT 140 U', desc:'履带式推土机 · 弧形铲', color:'#38766e' },
+  { id:'rhino', type:'dozer', name:'DT 220 HD', desc:'重型推土机 · 加宽铲', color:'#be542a' },
+  { id:'tiger', type:'digger', name:'EX 85', desc:'液压挖掘机 · 标准斗', color:'#e99724' },
+  { id:'sprout', type:'digger', name:'EX 75 C', desc:'紧凑型挖掘机 · 窄斗', color:'#869847' },
+  { id:'shark', type:'digger', name:'EX 110 HD', desc:'履带挖掘机 · 加宽斗', color:'#2c608b' }
 ]
 
 const {PI,sin,cos}=Math
@@ -16,7 +16,7 @@ const finite=(n,fallback=0)=>Number.isFinite(n)?n:fallback
 const control=(n,fallback)=>clamp(finite(n,fallback),0,1)
 const V=(...a)=>new THREE.Vector3(...a)
 const sides=[-1,1]
-const dark=0x263244, black=0x152131, metal=0x53637a, steel=0x96adbc, white=0xfff6df
+const dark=0x2f302f, black=0x17191a, metal=0x555754, steel=0xa5a6a2, white=0xd6d5cd
 const yellow=0xffba20, red=0xff432b, orange=0xff7519
 const xAxis=PI/2, yAxis=V(0,1,0)
 
@@ -47,14 +47,15 @@ export function makeMachine(spec){
   const heavy=id==='rhino'||id==='shark', round=id==='orca'||id==='sprout'
   const accent=round||id==='shark'?white:paint
   const root=new THREE.Group(), parts=new Map(), tracks=[], rods=[]
-  root.name=id
-  const enamel=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.23,roughness:.3})
+  root.name=id;root.userData.machine=true
+  const enamel=new THREE.MeshPhysicalMaterial({vertexColors:true,metalness:.094,roughness:.362,clearcoat:.48,clearcoatRoughness:.24})
+  const bare=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.77,roughness:.489})
   const alloy=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.63,roughness:.33})
   const rubber=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.05,roughness:.81})
   const chrome=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.79,roughness:.17})
   const brass=0xf6b959, nickel=0xe2edf6
   const levers=[],hoses=[]
-  const glass=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.1,metalness:.22,transparent:true,opacity:.43,depthWrite:false,emissive:0x0a1f2f,envMapIntensity:1.4})
+  const glass=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.109,metalness:.07,ior:1.51,clearcoat:.95,clearcoatRoughness:.078,transparent:true,opacity:.39,depthWrite:false})
   const lamps=new THREE.MeshStandardMaterial({vertexColors:true,emissive:0xffedb0})
   const beacon=new THREE.MeshStandardMaterial({vertexColors:true,emissive:0xff6600})
   const unitBox=new THREE.BoxGeometry()
@@ -67,6 +68,7 @@ export function makeMachine(spec){
     if(mat===enamel&&parent!==shoe){
       if(col===metal||col===steel||col===brass||col===nickel)mat=alloy
       if(col===black)mat=rubber
+      if(col===dark)mat=bare
     }
     if(!parts.has(parent))parts.set(parent,new Map())
     const batches=parts.get(parent)
@@ -263,7 +265,7 @@ export function makeMachine(spec){
       box(g,black,X,y+.286*h,z-.125*d,.013,.02,d*.63)
       pipe(g,steel,[[X,y+.39*h,z+.088*d],[X+side*.046,y+.39*h,z+.088*d],[X+side*.046,y+.47*h,z+.088*d],[X,y+.47*h,z+.088*d]],.012)
     }
-    box(g,0x4b9fd0,x,y+h*.565,z,w+.016,h*.67,d+.016,round?.14:.074,0,0,0,glass)
+    box(g,0x334749,x,y+h*.565,z,w+.016,h*.67,d+.016,round?.052:.037,0,0,0,glass)
     for(const s of sides){
       const X=x+s*(w/2+.01)
       box(g,black,X,y+h*.54,z-.32*d,.022,.61*h,.024)
@@ -285,7 +287,7 @@ export function makeMachine(spec){
     bar(g,black,[x+w*.28,y+.23*h,f-.018],[x-w*.12,y+.63*h,f-.018],.013)
     bar(g,black,[x-w*.23,y+.36*h,f-.022],[x-w*.064,y+.75*h,f-.022],.017)
     box(g,black,x,roof+.008,z,w+.125,.092,d+.14,.043)
-    box(g,accent,x,roof+.074,z,w+.14,.115,d+.16,.055)
+    box(g,accent,x,roof+.064,z,w+.14,.094,d+.16,.024)
     box(g,accent,x,roof+.13,z,w*.72,.05,d*.6,.025)
     cyl(g,black,x,roof+.17,b-.104,.104,.076)
     cyl(g,orange,x,roof+.264,b-.104,.082,.134,0,0,12,beacon)
@@ -317,7 +319,7 @@ export function makeMachine(spec){
   const shoeGeo=bake(parts.get(shoe).get(enamel));parts.delete(shoe)
   for(const s of sides){
     const X=s*tx, outer=X+s*tw*.435
-    const belt=new THREE.InstancedMesh(shoeGeo,rubber,count)
+    const belt=new THREE.InstancedMesh(shoeGeo,bare,count)
     belt.castShadow=belt.receiveShadow=true;belt.frustumCulled=false
     belt.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     root.add(belt)
@@ -358,14 +360,14 @@ export function makeMachine(spec){
   box(root,dark,0,.465,0,1.47,.46,span+.08,.088)
   const deck=cy+radius+.06
   const joints=dig?{boom:0,stick:0,curl:0}:null
-  let tip,loadAnchor=null,cabinEye=null,animate,solve
+  let tip,toolWidth,loadAnchor=null,cabinEye=null,animate,solve
   if(!dig){
     const h=heavy?1.04:round?.91:.98, w=heavy?2.86:round?2.59:2.68
     box(root,paint,0,deck+.126,0,1.54,.295,2.55,.075)
     box(root,black,0,deck+.085,0,2.018,.112,2.45,.042)
     box(root,paint,0,deck+.16,0,2.027,.105,2.42,.037)
     cab(root,0,deck+.228,round?.505:.428,heavy?1.29:1.155,round?.94:1.15,heavy?1.02:1.12)
-    box(root,paint,0,deck+.424,-.713,heavy?1.32:1.17,.794,1.29,round?.175:.097)
+    box(root,paint,0,deck+.424,-.713,heavy?1.32:1.17,.794,1.29,round?.097:.062)
     box(root,accent,0,deck+.83,-.72,1.105,.083,1.14,.04)
     box(root,black,0,deck+.444,-1.355,1,.583,.062,.031)
     for(let i=-3;i<=3;i++)box(root,metal,0,deck+.433+i*.07,-1.391,.93,.025,.02)
@@ -400,6 +402,7 @@ export function makeMachine(spec){
     }
     if(round)for(let k=-1;k<=1;k++)box(root,paint,0,deck+.88,-.807+k*.147,.695,.055,.065,.019)
     const frame=group(root,0,.44,-.06)
+    toolWidth=w
     const blade=group(frame,0,0,-1.85)
     const edge=group(blade,0,-.38,0)
     profile(edge,paint,0,w,[[.036,-.288],[.156,-.138],[.36,-.025],[h*.66,-.04],[h,-.171],[h,.006],[h*.65,.11],[.312,.109],[.094,-.033]],.02)
@@ -445,7 +448,7 @@ export function makeMachine(spec){
     box(turret,dark,0,.082,.032,1.959,.211,2.146,.097)
     box(turret,paint,0,.189,.056,1.989,.138,2.139,.058)
     const rear=round?1.204:heavy?1.427:1.323
-    box(turret,paint,0,.46,rear-.549,2.058,.824,1.107,round?.342:.196)
+    box(turret,paint,0,.46,rear-.549,2.058,.824,1.107,round?.203:.128)
     box(turret,heavy?accent:dark,0,.426,rear-.538,2.073,.225,1.129,round?.11:.085)
     box(turret,paint,0,.876,rear-.576,1.606,.107,.813,.05)
     stripes(turret,0,.434,rear+.043,1.196,.171)
@@ -470,6 +473,15 @@ export function makeMachine(spec){
     for(let k=-3;k<=3;k++)box(turret,metal,1.014,.487,-.278+.1*k,.039,.211,.032,0,.28)
     light(turret,.747,.526,-.986,.257)
     pipe(turret,accent,[[.933,.777,-.564],[.933,1.047,-.564],[.933,1.137,-.467],[.933,1.137,.312],[.933,.872,.405]],.028)
+    // Bolt-on perforated service steps, tread ribs and bolt heads.
+    for(let k=0;k<3;k++){
+      const y=.156+k*.117,z=.082-k*.188
+      box(turret,metal,-1.051,y,z,.19,.033,.32,.006)
+      for(let j=0;j<5;j++)box(turret,dark,-1.069,y+.018,z+(j-2)*.058,.137,.009,.024)
+      for(let a of sides)bolt(turret,-1.143,y,z+a*.11,-1,.012)
+    }
+    pipe(turret,dark,[[-1.036,.26,-.634],[-1.069,.55,-.634],[-1.069,1.02,-.634],[-.975,1.14,-.634]],.017)
+    for(let i=0;i<4;i++)box(turret,metal,.388,.944+i*.015,rear-.462,.106,.009,.104,.004)
     if(!round)stack(turret,.658,.897,.654,heavy?.612:.421)
     for(let k=-3;k<=3;k++)box(turret,black,-.176,.935,rear-.606+k*.079,.85,.019,.042)
     const px=.195,py=.435,pz=-.516
@@ -507,6 +519,7 @@ export function makeMachine(spec){
     pin(arm,0,.544,-.673,.325,.089)
     pin(stick,0,0,-fore,.397,.112)
     const bw=round?.828:heavy?1.027:.92
+    toolWidth=bw
     // The open face points down while digging and up toward the cab when curled.
     profile(bucket,dark,0,bw,[[.057,.034],[.164,-.214],[.109,-.42],[-.087,-.534],[-.393,-.519],[-.633,-.433],[-.599,-.369],[-.367,-.445],[-.101,-.463],[.046,-.377],[.089,-.212],[-.031,.012]],.01)
     for(const s of sides){
@@ -538,6 +551,13 @@ export function makeMachine(spec){
       box(tie,paint,side*.191,0,-.209,.045,.091,.418,.013)
     }
     piston(stick,[0,.125,-.185],tie,[0,0,0],.054,paint,.84)
+    for(const sign of sides){
+      // Replaceable cheek wear plates with countersunk fasteners.
+      const x=sign*(bw*.48+.036)
+      profile(bucket,metal,x,.019,[[-.092,-.461],[-.348,-.454],[-.527,-.406],[-.415,-.318],[-.159,-.24]],.004)
+      for(let j=0;j<3;j++)bolt(bucket,x+sign*.011,-.154-j*.106,-.369-j*.009,sign,.013)
+      for(let k=0;k<4;k++)bar(bucket,steel,[sign*bw*(.15+k*.08),-.135,-.538],[sign*bw*(.15+k*.08),-.363,-.523],.004)
+    }
     tip=group(bucket,0,-.686,-.399)
     loadAnchor=group(bucket,0,-.242,-.245)
     // Coordinated control holds bucket pitch and compensates wrist height as reach changes.
@@ -545,10 +565,10 @@ export function makeMachine(spec){
     solve=(boom,stick,curl,target={})=>{
       const lift=control(boom,.42),reach=control(stick,.56)
       curl=control(curl,.45)
-      const angle=.08-1.40*curl
+      const angle=.08-1.81*curl
       const beta=-1.98+1.14*reach
       const wrist=Math.max(.393*cos(angle)-.519*sin(angle)+.026,.633*cos(angle)-.433*sin(angle)+.027,.686*cos(angle)-.399*sin(angle))+.012
-      const alpha=Math.asin(clamp((wrist-(turret.position.y+py)-fore*sin(beta))/length,-1,1))+.61*lift
+      const alpha=Math.asin(clamp((wrist-(turret.position.y+py)-fore*sin(beta))/length,-1,1))+.61*clamp(finite(boom,.42),-.79,1)
       target.boom=alpha
       target.stick=beta+.33*lift-alpha
       target.curl=angle-beta-.33*lift
@@ -557,9 +577,9 @@ export function makeMachine(spec){
     animate=s=>{
       turret.rotation.y=-finite(s.swing)
       if(s.joints){
-        joints.boom=clamp(finite(s.joints.boom,joints.boom),.05,1.22)
+        joints.boom=clamp(finite(s.joints.boom,joints.boom),-.56,1.22)
         joints.stick=clamp(finite(s.joints.stick,joints.stick),-2.98,-.55)
-        joints.curl=clamp(finite(s.joints.curl,joints.curl),-.86,2.22)
+        joints.curl=clamp(finite(s.joints.curl,joints.curl),-1.86,2.22)
       }else solve(s.boom,s.stick,s.curl,joints)
       arm.rotation.x=joints.boom
       stick.rotation.x=joints.stick
@@ -636,5 +656,5 @@ export function makeMachine(spec){
     }
   }
   update(0)
-  return {root,update,tip,loadAnchor,cabinEye,joints,solve}
+  return {root,update,tip,toolWidth,loadAnchor,cabinEye,joints,solve}
 }

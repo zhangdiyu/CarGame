@@ -8,6 +8,7 @@ import {homeMap,landscape,dispose,mod,abs,min,max,hypot,sin,cos,clamp,PI,mix} fr
 import {View} from './view.js'
 import {fleet,makeFleet} from './fleet.js'
 import {machines,makeMachine} from './machines.js'
+import {Pit,pitLevel,quarry} from './quarry.js'
 import {Mission} from './mission.js'
 import {makeSurprises} from './surprises.js'
 import {Controls,excavate,isMachine,move,workControls,spawnState,wrap,dist} from './drive.js'
@@ -27,6 +28,7 @@ let needsFrame=true
 function resizeWorld(){view.resize();needsFrame=true}
 view.light=data.light;resizeWorld()
 let mode='home',panel='',prior='',cursor=0,s,w,mission,model,extras,cam=0,free=false,clock=0,toastTime=0,finishAt=0,twist=-2.18,drag=null,spin=0,stars=0
+let yardSave=null
 let wantsAction=false,selectedPad=-1,simKey=''
 const key=t=>`<span class="key">${t}</span>`
 const btn=(act,h,label,cls='')=>`<button class="${cls}" data-act="${act}" title="${label}" aria-label="${label}">${h}</button>`
@@ -39,19 +41,21 @@ function tools(){
  const home=mode==='home'
  html('tools',(home?btn('album',icon('album')+'<b>图鉴</b>','全部 '+vehicles.length+' 辆车 · G','albumBtn'):btn('reset',icon('again'),'回到安全位置 · R'))+
  btn('mute',icon(data.sound?'sound':'mute'),data.sound?'关闭声音 · M':'打开声音 · M')+
+ (s?.sandbox?btn('overview',icon('map'),'月牙泉航拍 · O'):'')+
  (home?btn('full',icon('full'),'全屏'):btn('camera',icon('cam'),s?.work?'切换镜头 · V':'切换镜头 · C'))+
  (home?btn('help',icon(pad()?'game':'help'),'手柄与键盘 · H',pad()?'connected':''):btn('pause',icon('pause'),'暂停 · Esc')))
 }
 function paintGarage(){
  let spec=car(),list=family()
- html('types',types.map(t=>btn('type-'+t,carIcon(t)+names[t]+'<small>'+vehicles.filter(v=>v.type===t).length+'</small>',names[t],t===type?'selected':'')).join(''))
+ html('types',types.map(t=>btn('type-'+t,'<span class="typeNumber">'+num(types.indexOf(t))+'</span>'+names[t]+'<small>'+vehicles.filter(v=>v.type===t).length+'</small>',names[t],t===type?'selected':'')).join(''))
  const pos=list.indexOf(spec),med=type==='med'
  $('prev').hidden=$('next').hidden=$('dots').hidden=list.length<2
  html('vehicleName',spec.name+'<small>'+(spec.prototype||spec.desc)+'<i>'+num(pos)+' / '+list.length+'</i></small>');$('vehicleName').title=spec.desc
  $('dots').classList.toggle('med',med)
- html('dots',med?[[0,'美系 6'],[6,'中国 6'],[12,'童趣 12']].map(([n,label],i)=>btn('id-'+n,label,label,pos>=n&&pos<([6,12,24][i])?'on':'')).join(''):list.map((v,i)=>btn('id-'+i,'',v.name+' · '+v.desc,v===spec?'on':'')).join(''))
+ html('dots',med?[[0,'美系 6'],[6,'中国 6'],[12,'专用 12']].map(([n,label],i)=>btn('id-'+n,label,label,pos>=n&&pos<([6,12,24][i])?'on':'')).join(''):list.map((v,i)=>btn('id-'+i,'',v.name+' · '+v.desc,v===spec?'on':'')).join(''))
  html('choose',icon('map',25)+`<span><small>${pad()?'Y · ':''}第 ${num(index)} 关</small>${levels[index].name}</span>`)
  html('roam',icon('compass')+'<span>自由玩</span>')
+ html('yard',icon('shovel',22)+'<span>鸣沙山</span>'+keyname('R3','N'))
  html('start',keyname('A','↵')+'出发'+icon('go',25))
  tools()
 }
@@ -64,6 +68,13 @@ function present(reset=true){
  paintGarage()
 }
 function removeMission(){
+ if(mission?.mode==='pit'){
+   const {soil,field}=mission
+   soil.unloadHere()
+   for(const grain of soil.air.packets)field.put(grain.x,grain.z,grain.v)
+   yardSave={y:field.y.slice(),scar:field.scar.slice(),moved:soil.moved,flow:field.flow.slice()}
+ }
+ document.body.classList.remove('earthwork')
  if(mission){dispose(mission.root);mission=null}
  if(extras){dispose(extras.root);extras=null}
 }
@@ -71,6 +82,7 @@ function garage(){
  panel='';mode='home';free=false;finishAt=0;audio.stop();wantsAction=false
  $('cover').hidden=true;$('hud').hidden=true;$('garage').hidden=false;document.body.classList.remove('play')
  removeMission()
+ type=levels[index].type
  if(!view.home){w=landscape(homeMap);view.change(homeMap,w)}
  present()
 }
@@ -83,6 +95,7 @@ function pickCar(i){
  data.ids[type]=next.id;save();present(false);audio.play('click')
 }
 function event(id,p){
+ if((id==='sand'||id==='unload')&&s.type==='digger'){audio.play(id);return}
  if(id==='hint'){setToast(p);return}
  if(id==='finish'){
    if(!free){
@@ -91,7 +104,7 @@ function event(id,p){
      finishAt=s.time+1.26;s.speed=0;s.siren=false;s.action=0;audio.stop();audio.play('win')
      view.burst(s.x,s.y+1.85,s.z,'win',126)
    }else{
-     setToast('太棒了！按 R 或左摇杆键再玩一次',4)
+     setToast('按 R 或左摇杆键再玩一次',4)
      view.burst(s.x,s.y+2,s.z,'win',80);audio.play('win')
    }
    return
@@ -117,15 +130,57 @@ function run(asFree=false){
  tools();audio.play('start');paintHud();input.clear()
  if(free)setToast(s.type==='digger'?'自由玩 · 挖满一车还能继续装':'自由玩 · 探索小岛，按喇叭打招呼',2.5)
 }
+function runPit(restart=false){
+ mode='play';panel='';free=true;finishAt=0;cam=0;wantsAction=false;drag=null;audio.stop()
+ $('toast').classList.remove('show');$('cover').hidden=true;$('garage').hidden=true;$('hud').hidden=false
+ removeMission()
+ document.body.classList.add('play','earthwork')
+ type=isMachine(type)?type:(data.lastMachine||'digger')
+ if(!isMachine(type))type='digger'
+ w=quarry()
+ if(!restart&&yardSave){
+   const f=w.field
+   f.y.set(yardSave.y);f.scar.set(yardSave.scar)
+   f.dirty=[0,0,f.n,f.n];f.flow=yardSave.flow.slice();f.flush()
+ }
+ view.change(pitLevel,w)
+ model=skin(car());view.setModel(model)
+ s=spawnState(pitLevel,car());s.y=w.height(s.x,s.z)
+ mission=new Pit(pitLevel,w,s,model,event,true)
+ if(!restart&&yardSave)mission.soil.moved=yardSave.moved
+ yardSave=null
+ view.scene.add(mission.root)
+ extras={root:new T.Group(),update(){}}
+ data.lastMachine=type;save()
+ view.pose(s,0);tools();paintHud();input.clear()
+ setToast(pad()?'X 换车 · A 操作铲斗':'O 航拍月牙泉 · Tab 换车 · 拖动环视',3.2)
+}
+function swapTool(){
+ if(!s?.sandbox)return
+ type=s.type==='digger'?'dozer':'digger'
+ const next=spawnState(pitLevel,car())
+ for(const key of ['x','z','y','yaw','camYaw','pitch','roll','time'])next[key]=s[key]
+ model=skin(car());mission.swap(model,next)
+ s=next;view.setModel(model);view.pose(s,0)
+ data.lastMachine=type;save()
+ cam=0;tools();paintHud();setToast(names[type]+' · '+car().name)
+}
 function reset(){
+ if(s.sandbox){
+   mission.soil.unloadHere()
+   Object.assign(s,spawnState(pitLevel,car()),{joints:null,flow:null,trackL:0,trackR:0,bladeTarget:null,resistance:0})
+   s.y=w.height(s.x,s.z);mission.soil.invalidate();mission.got=false
+   view.orbit=null;view.aerial=false;view.snap=true;cam=0;setToast('车辆已归位，地形已保留')
+   return
+ }
  if(free&&mission.finished){run(true);return}
  let target=mission.target.p,l=mission.level
  if(l.mode==='push')mission.alignRocks()
  else if(l.mode==='dig'){
    let fresh=spawnState(l,car())
    for(let k of ['x','z','yaw','camYaw','swing','stick','boom','curl','auto','work','blade'])s[k]=fresh[k]
-   if(mission.got){s.curl=1;s.boom=.86}
-   s.flow=null;s.joints=model.solve(s.boom,s.stick,s.curl);s.trackL=s.trackR=0;mission.cut=false
+   if(mission.got){s.curl=1;s.boom=.86}else{mission.soil.unloadHere();s.load=0}
+   s.flow=null;s.joints=model.solve(s.boom,s.stick,s.curl);s.trackL=s.trackR=0;mission.cut=false;mission.soil.invalidate()
  }else{
    let j=w.path.reduce((best,v,i)=>dist(v,target)<dist(w.path[best],target)?i:best,0)
    let p=w.path[max(0,j-16)];s.x=p.x;s.z=p.z;s.yaw=Math.atan2(target[0]-s.x,s.z-target[1]);s.camYaw=s.yaw
@@ -137,6 +192,13 @@ function reset(){
 function hudOps(){
  const active=s.type==='digger'||s.type==='dozer'||s.type==='fire'
  const verb=s.type==='fire'?'喷水':s.type==='digger'?(mission.got?'卸沙':'挖沙'):s.blade>.44?'降铲':'抬铲'
+ if(s.sandbox){
+   const next=type==='digger'?'推土机':'挖掘机'
+   html('ops',btn('swap',keyname('X','Tab')+next,'切换至'+next,'special swap')+
+    (type==='digger'?btn('mode',s.work?'行驶':'作业','切换行驶与作业 · Y','special swap'):'')+
+    btn('action',keyname('A','空格')+verb,verb,'special'))
+   return
+ }
  html('ops',btn('horn',icon('horn'),'鸣笛 · X')+btn('lights',icon('light'),'切换警灯和警笛 · F')+
  (s.type==='digger'?btn('mode',s.work?'行驶':'作业','切换行驶与作业','special'):'')+(active?btn('action',keyname('A','空格')+verb,verb,'special'):''))
 }
@@ -153,6 +215,17 @@ function levers(){
 }
 function paintHud(){
  levers()
+ if(s.sandbox){
+   const {soil}=mission,dig=!!soil.payload
+   const action=dig?(s.work?'双杆作业':'行驶模式'):'铲刀高度 '+Math.round(s.blade*100)+'%'
+   const amount=dig?'斗内 '+Math.round(soil.payload.volume*1000)+' L':'累计移沙 '+soil.moved.toFixed(2)+' m³'
+   html('job','<b>鸣沙山 · 月牙泉</b> '+names[type]+' <span class="counter">'+amount+'</span>')
+   html('extra',action+' <em>'+Math.round(Math.abs(s.speed)*3.6)+' km/h</em>')
+   html('tip',dig?(s.auto?'液压臂作业中':s.work?(mission.got?'A / D 回转 · 空格卸沙':'空格试挖 · 方向键行走'):'WASD 行驶 · Y 作业'):'WASD 行驶 · I K 升降 · J L 偏转')
+   if(view.aerial)html('tip','月牙泉全景 · O 返回车辆')
+   else if(pad())html('tip',dig?(s.work?'双杆操作 · Y 行驶':'左杆转向 · Y 作业'):'右杆调节铲刀')
+   $('tip').hidden=false;$('pin').hidden=true;hudOps();return
+ }
  let l=mission.level,t=mission.target,p=mission.goal()
  html('job',`<b>${free?'自由玩':num(index)}</b> ${l.name} <span class="counter">${mission.progress} / ${mission.count}</span>`)
  const surf={road:'土路',street:'公路',snowroad:'雪道',grass:'草地',puddle:'水洼',ice:'冰面',gravel:'碎石',snow:'深雪',mud:'泥地'}
@@ -176,9 +249,15 @@ function paintHud(){
 }
 function toggleSound(){data.sound=!data.sound;audio.set(data.sound);save();tools()}
 function assist(){data.assist=!data.assist;save();setToast(data.assist?'小手辅助已开启':'手动驾驶')}
+function overview(){
+ if(!s?.sandbox)return
+ view.aerial=!view.aerial;view.snap=true;view.orbit=null
+ setToast(view.aerial?'月牙泉 · 按 O 返回作业':'已返回车辆',1.8)
+}
 function changeView(){
+ if(view.aerial){overview();return}
  const rig=s.type==='digger'
- cam=mod(cam+1,rig?4:3);view.snap=true
+ view.orbit=null;cam=mod(cam+1,rig?4:3);view.snap=true
  setToast((rig?['作业全景','驾驶室视角','俯视镜头','侧面近景']:['跟车镜头','远景镜头','俯视镜头'])[cam],1.21)
 }
 function toggleWork(){
@@ -198,10 +277,12 @@ function drive(k,dt){
  if(k.pause){openPanel('pause');return}
  if(k.garage){garage();return}
  if(k.help){openPanel('help');return}
+ if(s.sandbox&&k.overview){overview();return}
+ if(s.sandbox&&k.swap){view.aerial=false;swapTool();return}
  if(s.work?k.workCam:k.view)changeView()
  if(k.reset)reset()
- if(k.mode)toggleWork()
- if((s.work?k.workAssist:k.assist))assist()
+ if(k.mode||k.swap&&!s.sandbox&&!k.horn)toggleWork()
+ if(!s.sandbox&&(s.work?k.workAssist:k.assist))assist()
  if(k.horn)horn()
  if((s.work?k.workLight:k.lights))siren()
  if(k.ok&&s.type==='digger')mission.startDig()
@@ -210,12 +291,13 @@ function drive(k,dt){
  k.do=k.do||wantsAction
  s.action=s.type==='fire'&&k.do?1:0
  workControls(s,k,dt);excavate(s,k,dt,model);mission.arms(dt)
- move(s,k,w,dt,mission.steering(data.assist),data.assist,event)
+ move(s,k,w,dt,mission.steering(data.assist),s.sandbox?false:data.assist,event)
  view.pose(s,dt);mission.update(dt,k)
  extras.update(dt,s)
  audio.drive(s,dt)
 }
 function homeTick(k,dt){
+ if(k.pit){runPit();return}
  if(k.ok){run();return}
  if(k.help){openPanel('help');return}
  if(k.mode){openPanel('scenes');return}
@@ -253,13 +335,13 @@ function albumPanel(){
  let list=albumList.map((v,i)=>{
    const src=typeof THUMBNAILS!=='undefined'?THUMBNAILS[v.id]:null
    const preview=src?'<img draggable="false" alt="" src="'+src+'">':carIcon(v.type)
-   const sub=v.type==='med'?(v.prototype||'童趣 · '+v.name):names[v.type]+' · '+v.name
+   const sub=v.type==='med'?(v.prototype||'专用 · '+v.name):names[v.type]+' · '+v.name
    return btn('pick-'+i,'<i>'+num(i)+'</i>'+preview+'<b>'+v.name+'</b><small>'+(v.prototype||v.desc)+'</small>',sub,cursor===i?'chosen':'')
  }).join('')
  return title('车队图鉴 <small>'+vehicles.length+' 辆</small>')+'<div class="collection">'+list+'</div>'
 }
 function title(txt){return `<div class="title"><h2>${txt}</h2>${btn('close',icon('close',20),'关闭','round')}</div>`}
-const options=()=>panel==='pause'?[['resume','接着玩','go'],['reset','帮我归位','again'],['again','重新开始','flag'],['scenes','换个场景','map'],['help','操作指南','game'],['garage','回车库','home']]:panel==='win'?[['continue',index===levels.length-1?'再来一圈':'下一关','go'],['again','再玩一次','again'],['garage','回车库','home']]:[['assist',data.assist?'辅助开':'手动开','game'],['quality',data.light?'省电画质':'精细画质','sun'],['full','全屏','full'],['close','知道啦','ok']]
+const options=()=>panel==='pause'?[['resume','接着玩','go'],['reset','帮我归位','again'],['again',s?.sandbox?'重建沙山':'重新开始','flag'],['scenes','换个场景','map'],['help','操作指南','game'],['garage','回车库','home']]:panel==='win'?[['continue',index===levels.length-1?'再来一圈':'下一关','go'],['again','再玩一次','again'],['garage','回车库','home']]:[['assist',data.assist?'辅助开':'手动开','game'],['quality',data.light?'省电画质':'精细画质','sun'],['full','全屏','full'],['close','知道啦','ok']]
 function openPanel(which,at){
  prior=panel;panel=which;cursor=at??(which==='scenes'?index:which==='album'?albumList.indexOf(car()):0)
  wantsAction=false;audio.stop();input.clear();$('cover').hidden=false
@@ -278,8 +360,8 @@ function drawPanel(){
  else if(panel==='win'){
    content=`<div class="hero"><div class="medal">${[0,1,2].map(i=>'<span style="color:'+(i<stars?'#ffbc22':'#ded8bf')+'">'+icon('star',52)+'</span>').join('')}</div><h2>${['送到啦！','巡逻完成！','花儿开啦！','大力士！','装满啦！','快递到啦！','小鸭到家啦！','道路畅通！','火灭啦！','星光点亮啦！','装车高手！','邮件送到啦！'][index]}</h2><p class="subtle">${mission.coins.length?'收集松果 '+mission.found+' / 3　':''}已完成 ${Object.keys(data.stars).length} / ${levels.length} 关</p></div><div class="menus">${buttons}</div>`
  }else{
-  let rows=[['前进 / 倒车','RT / LT','W / S'],['转向','左摇杆','A / D'],['刹车','B','Shift'],['鸣笛 / 找彩蛋','X','X'],['换镜头','RB','C'],['警笛和警灯','LB','F'],['喷水 / 升降铲刀','A','空格'],['调铲刀高度和角度','右摇杆','I K / J L'],['挖机行驶 / 作业','Y','Y'],['自动挖沙 / 卸沙','A','空格'],['回转 / 斗杆','左杆','A D / W S'],['动臂 / 铲斗','右杆','I K / J L'],['左履带前 / 后','LT / LB','Q / Z'],['右履带前 / 后','RT / RB','E / C'],['归位 / 暂停','L3 / Start','R / Esc'],['小手辅助','R3','T']]
-  content=title('小司机手册')+`<p class="subtle">车库用 ↑ ↓ 换车种，← → 换车型，Y 选关，X 自由玩，手柄 B 或键盘 G 看图鉴。救护车按 R 或 L3 切换系列。拖动车身可旋转。<br>${pad()?'手柄已连接':'连上手柄后按任意键唤醒'}。驾驶时也能直接推左摇杆前进。</p><div class="guide">${rows.map(([a,b,c])=>`<div><span>${a}</span><strong>${b} <small>${c}</small></strong></div>`).join('')}</div><p class="subtle">小手辅助会帮忙跟路和停在喷水点。挖机 ISO 作业时，左杆上推伸斗杆，右杆下拉抬臂、向左收斗。方向键联动履带，按 R3 或 V 进入驾驶室，再按切换俯视、侧面和全景。按 A 或空格辅助挖沙，再按一次卸车。<br>收集 3 颗松果拿满星。自由玩没有自动转向和结算，想玩多久都行。</p><div class="ctrl">${buttons}</div>`
+  let rows=[['鸣沙山 / 场内换车','R3 / X','N / Tab'],['前进 / 倒车','RT / LT','W / S'],['转向','左摇杆','A / D'],['刹车','B','Shift'],['鸣笛 / 找彩蛋','X','X'],['换镜头','RB','C'],['警笛和警灯','LB','F'],['喷水 / 升降铲刀','A','空格'],['调铲刀高度和角度','右摇杆','I K / J L'],['挖机行驶 / 作业','Y','Y'],['自动挖沙 / 卸沙','A','空格'],['回转 / 斗杆','左杆','A D / W S'],['动臂 / 铲斗','右杆','I K / J L'],['左履带前 / 后','LT / LB','Q / Z'],['右履带前 / 后','RT / RB','E / C'],['归位 / 暂停','L3 / Start','R / Esc'],['小手辅助','R3','T']]
+  content=title('操作指南')+`<p class="subtle">在车库按 N 进鸣沙山，Tab 换车，O 航拍月牙泉，鼠标拖动环视，滚轮缩放。车库用 ↑ ↓ 换车种，← → 换车型，Y 选关，X 自由玩，手柄 B 或键盘 G 看图鉴。救护车按 R 或 L3 切换系列。拖动车身可旋转。<br>${pad()?'手柄已连接':'连上手柄后按任意键唤醒'}。驾驶时也能直接推左摇杆前进。</p><div class="guide">${rows.map(([a,b,c])=>`<div><span>${a}</span><strong>${b} <small>${c}</small></strong></div>`).join('')}</div><p class="subtle">小手辅助会帮忙跟路和停在喷水点。挖机 ISO 作业时，左杆上推伸斗杆，右杆下拉抬臂、向左收斗。方向键联动履带，按 R3 或 V 进入驾驶室，再按切换俯视、侧面和全景。按 A 或空格辅助挖沙，再按一次卸车。<br>收集 3 颗松果拿满星。自由玩没有自动转向和结算，想玩多久都行。</p><div class="ctrl">${buttons}</div>`
  }
  html('dialog',content)
  if(panel==='scenes'||panel==='album')dialog.querySelector('.chosen')?.scrollIntoView({block:'nearest'})
@@ -324,12 +406,15 @@ function dispatch(act){
   case 'next':pickCar(family().indexOf(car())+1);break
   case 'start':run();break
   case 'roam':run(true);break
-  case 'again':run(free);break
+  case 'pit':runPit();break
+  case 'swap':swapTool();break
+  case 'again':if(s?.sandbox)runPit(true);else run(free);break
   case 'continue':data.index=index=mod(index+1,levels.length);save();run();break
   case 'garage':garage();break
   case 'pause':case 'help':case 'album':case 'scenes':openPanel(act);break
   case 'close':case 'resume':closePanel();break
   case 'choose':openPanel('scenes');break
+  case 'overview':overview();break
   case 'camera':changeView();break
   case 'reset':reset();if(panel)closePanel();break
   case 'lights':siren();break
@@ -348,22 +433,39 @@ function dispatch(act){
  }
 }
 function init(){
- html('badge',badge);html('prev',icon('left',28));html('next',icon('right',28))
+ html('badge',icon('shovel',24));html('prev',icon('left',28));html('next',icon('right',28))
  $('choose').title='选择场景 · Y';$('roam').title='自由玩 · X / V'
  input.attach(()=>audio.unlock())
  window.addEventListener('resize',resizeWorld)
  window.addEventListener('pointerdown',e=>{
    audio.unlock()
    if(e.target.closest('[data-act="action"]'))wantsAction=true
+   if(e.target===$('world')&&s?.sandbox&&!panel){
+     if(view.aerial)overview()
+     const a=view.orbit??{yaw:s.camYaw-(s.work?.83:.4),pitch:s.work?.53:.38,r:8.9}
+     view.orbit=a;drag={pit:true,x:e.clientX,y:e.clientY};e.target.setPointerCapture(e.pointerId)
+   }
    if(e.target===$('world')&&mode==='home'&&!panel){
      drag={x:e.clientX,t:performance.now()};e.target.setPointerCapture(e.pointerId);spin=0
    }
  })
  window.addEventListener('pointermove',e=>{
    if(!drag)return
+   if(drag.pit){
+     if(view.orbit){
+       view.orbit.yaw-=(e.clientX-drag.x)*.006
+       view.orbit.pitch=clamp(view.orbit.pitch+(e.clientY-drag.y)*.005,-.08,1.46)
+     }
+     drag.x=e.clientX;drag.y=e.clientY;return
+   }
    let dx=e.clientX-drag.x,dt=max(12,performance.now()-drag.t)
    twist-=dx*.009;spin=clamp(-dx*5/dt,-2,2);drag={x:e.clientX,t:performance.now()}
  })
+ window.addEventListener('wheel',e=>{
+   if(!s?.sandbox||panel||view.aerial)return
+   const a=view.orbit??={yaw:s.camYaw-(s.work?.83:.4),pitch:s.work?.53:.38,r:8.9}
+   a.r=clamp(a.r*Math.exp(e.deltaY*.001),2.4,92)
+ },{passive:true})
  for(let name of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(name,()=>{drag=null;wantsAction=false})
  document.addEventListener('click',e=>{
    const b=e.target.closest('button')

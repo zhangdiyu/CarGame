@@ -34,7 +34,7 @@ export class Controls{
    this.dir=dir
    const k={lx,ly,rx,ry,x,y,right,up,step,rt:pad?.buttons[7]?.value||0,lt:pad?.buttons[6]?.value||0,brake:b(1)||h('ShiftLeft','ShiftRight'),ok:t('Enter','Space')||p(0),do:h('Space','Enter')||b(0),
    back:t('Escape')||p(1),pause:t('Escape','KeyP')||p(9),view:t('KeyC')||p(5),
-   help:t('KeyH')||p(8),horn:t('KeyX')||p(2),mode:t('KeyY','Tab')||p(3),
+   help:t('KeyH')||p(8),horn:t('KeyX')||p(2),mode:t('KeyY')||p(3),swap:t('Tab')||p(2),overview:t('KeyO'),pit:t('KeyN')||p(11),
    lights:t('KeyF')||p(4),reset:t('KeyR')||p(10),garage:t('KeyG'),assist:t('KeyT')||p(11),mute:t('KeyM'),free:t('KeyV'),
    lift:(+h('KeyK'))-(+h('KeyI')),twist:(+h('KeyL'))-(+h('KeyJ')),
    swing:(+h('KeyE'))-(+h('KeyQ')),reach:(+h('KeyU'))-(+h('KeyO'))}
@@ -53,7 +53,7 @@ export class Controls{
 }
 export function spawnState(level,spec){
  const [[x,z],[x1,z1]]=level.points,yaw=Math.atan2(x1-x,z-z1)
- return {x,z,y:0,yaw,camYaw:yaw,speed:0,steer:0,gas:0,lights:true,real:!!spec.prototype,shark:spec.id==='shark',siren:false,action:0,time:0,blade:0,tilt:0,swing:0,boom:.46,stick:.65,curl:.32,type:spec.type,machine:isMachine(spec.type),weather:level.weather,work:spec.type==='digger'&&level.mode==='dig',surface:'road',slip:0,pitch:0,roll:0,load:0,sway:0,heave:0,horn:0,braking:0,boost:0,assistDelay:0,bump:0,auto:0,armState:null}
+ return {x,z,y:0,yaw,camYaw:yaw,speed:0,steer:0,gas:0,lights:true,real:!!spec.prototype,shark:spec.id==='shark',siren:false,action:0,time:0,blade:0,tilt:0,swing:0,boom:level.mode==='pit'?.9:.46,stick:.65,curl:level.mode==='pit'?.68:.32,type:spec.type,machine:isMachine(spec.type),weather:level.weather,sandbox:level.mode==='pit',work:spec.type==='digger'&&['dig','pit'].includes(level.mode),surface:'road',slip:0,pitch:0,roll:0,load:0,sway:0,heave:0,horn:0,braking:0,boost:0,assistDelay:0,bump:0,auto:0,armState:null}
 }
 export function assistAngle(s,target){
  const a=Math.atan2(target[0]-s.x,s.z-target[1])
@@ -86,13 +86,13 @@ export function move(s,k,world,dt,target,assist,event){
  }
  if(s.auto||k.brake||s.work&&assist)gas=0
  const maxSpeed=(s.machine?5.1:s.type==='fire'?8.0:9.4)*(assist?.57:1)*(s.boost>0?1.38:1)
- let mudFactor=(mud?(s.machine?.8:.46):grass?.69:gravel?.86:floor==='snow'?.68:floor==='puddle'?.76:1)
- let mass=1+(s.type==='post'?.244:.165)*s.load,grade=(world.height(s.x+sin(s.yaw)*.75,s.z-cos(s.yaw)*.75)-world.height(s.x,s.z))/.75
+ let mudFactor=(floor==='sand'?.69:mud?(s.machine?.8:.46):grass?.69:gravel?.86:floor==='snow'?.68:floor==='puddle'?.76:1)
+ let mass=1+(s.resistance||0)*1.3+(s.type==='post'?.244:.165)*s.load,grade=(world.height(s.x+sin(s.yaw)*.75,s.z-cos(s.yaw)*.75)-world.height(s.x,s.z))/.75
  let desired=gas*maxSpeed*mudFactor*(gas<0?.57:1)/Math.sqrt(mass)*clamp(1-grade*Math.sign(gas)*1.34,.55,1.24)
  let engine=(gas*old<0?14:gas===0?9.4:9.1)
  if(s.machine)engine*=.82
  if(trackMode){
-   s.speed=(s.trackL+s.trackR)*.5
+   s.speed=(s.trackL+s.trackR)*.5/(1+(s.resistance||0)*.6+.53*max(0,grade))
    gas=s.speed/1.48
  }
  s.gas=gas
@@ -113,8 +113,9 @@ export function move(s,k,world,dt,target,assist,event){
      impact=max(impact,-Math.sign(s.speed)*(sin(s.yaw)*dx-cos(s.yaw)*dz)/d)
    }
  }
- if(abs(x)>31.35||abs(z)>31.35)impact=max(impact,.74)
- s.x=clamp(x,-31.35,31.35);s.z=clamp(z,-31.35,31.35)
+ const limit=world.limit||31.35
+ if(abs(x)>limit||abs(z)>limit)impact=max(impact,.74)
+ s.x=clamp(x,-limit,limit);s.z=clamp(z,-limit,limit)
  s.bump=max(0,s.bump-dt)
  if(impact>.22){if(abs(s.speed)>1.8&&s.bump<=0){event('bump');s.bump=.5}s.speed*=1-impact*.94}
  const acceleration=clamp((s.speed-old)/dt/15,-1,1)
@@ -160,18 +161,18 @@ export function excavate(s,k,dt,m){
  ;[s.leftX,s.leftY,s.rightX,s.rightY]=axes
  if(!s.joints)s.joints=m.solve(s.boom,s.stick,s.curl)
  const j=s.joints
- const factor=1/(1+max(0,axes.reduce((total,x)=>total+abs(x),0)-1.5)*.21)
+ const factor=1/(1+.62*(s.resistance||0)+max(0,axes.reduce((total,x)=>total+abs(x),0)-1.5)*.21)
  const valve=(key,x,rate)=>{v[key]=mix(v[key],Math.sign(x)*Math.pow(abs(x),1.28)*rate*factor,1-Math.exp(-dt*(x?11:19)));if(abs(v[key])<.0009)v[key]=0;return v[key]}
  s.swing+=dt*valve('slew',k.aX,1.49)
- valve('boom',-k.bY,.75/(1+s.load*.19));valve('stick',k.aY,1.23);valve('curl',k.bX,1.67)
+ valve('boom',-k.bY,.75/(1+s.load*.19));valve('stick',k.aY,1.23);valve('curl',k.bX,2.04)
  s.hydraulic=abs(v.slew)+abs(v.stick)+abs(v.boom)+abs(v.curl)>.02
- const range={boom:[.05,1.22],stick:[-2.98,-.55],curl:[-.86,2.22]}
+ const range={boom:[s.sandbox?-.56:.05,1.22],stick:[-2.98,-.55],curl:[-1.86,2.22]}
  for(const key of ['boom','stick','curl']){
    if(v[key]===0)continue
    const p0=j[key],depth=penetration(j,s.shark)
    j[key]=clamp(j[key]+v[key]*dt,...range[key])
-   if(penetration(j,s.shark)>max(.06,depth+.0001)){j[key]=p0;v[key]*=.18}
+   if(penetration(j,s.shark)>max(s.sandbox?min(2.05,s.y+2.38):.06,depth+.0001)){j[key]=p0;v[key]*=.18}
  }
  // Only the payload sensor needs pitch. No software levelling of the arm in manual control.
- s.curl=clamp((.08-j.boom-j.stick-j.curl)/1.4)
+ s.curl=clamp((.08-j.boom-j.stick-j.curl)/1.81)
 }

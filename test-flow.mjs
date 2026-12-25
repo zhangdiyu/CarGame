@@ -41,7 +41,7 @@ const root=process.cwd()
 const bundle=await build({
  stdin:{contents:text('src/main.js')+'\nexport {car,run,dispatch,model,view,w,s,mission,mode,panel,cam,cursor,levels,albumList,index,garage,vehicles};',resolveDir:root+'/src'},
  write:false,format:'esm',platform:'node',bundle:true,
- banner:{js:'const THUMBNAILS='+JSON.stringify(Object.fromEntries(fs.readdirSync("assets/thumbs").filter(n=>n.endsWith(".png")).map(n=>[n.slice(0,-4),"data:image/png;base64,Zg=="])))+';const GAME_ASSETS={canopy:1,loam:1,bark:1,moss:1};'},
+ banner:{js:'const THUMBNAILS='+JSON.stringify(Object.fromEntries(fs.readdirSync("assets/thumbs").filter(n=>n.endsWith(".png")).map(n=>[n.slice(0,-4),"data:image/png;base64,Zg=="])))+';const GAME_ASSETS={canopy:1,loam:1,bark:1,moss:1,sand:1,dunes:1};'},
  plugins:[{name:'test-graphics',setup(c){
   c.onLoad({filter:/[\\/](view|natural)\.js$/},args=>({
    contents:text(args.path).replace('new T.WebGLRenderer(', 'new globalThis.TestRenderer(').replace('new T.TextureLoader()', '({loadAsync:async()=>new T.Texture()})')
@@ -120,6 +120,31 @@ try{
  assert.equal(g.index,0)
  assert.equal(g.s.type,'med')
  console.log('PASS rain, loaded courier, last stage wraps to first')
+ tap('KeyG');tap('KeyN');draw(3)
+ assert(g.s.sandbox&&g.s.work)
+ assert(g.w.background.isTexture)
+ const ground=g.w.field,before=g.mission.soil.total()
+ tap('KeyO')
+ assert(g.view.aerial)
+ const lake=g.view.project(-32,-.28,-9)
+ assert(Math.abs(lake.x)<.82&&Math.abs(lake.y)<.82&&lake.z<1)
+ tap('KeyO');assert(!g.view.aerial)
+ tap('Space');draw(147);assert(g.s.load>.5)
+ hold('KeyD',65);draw(18);tap('Space');draw(110)
+ assert(g.s.load<.001)
+ tap('Tab');assert.equal(g.s.type,'dozer')
+ assert.equal(ground,g.w.field)
+ hold('KeyW',90);draw(60);tap('KeyR')
+ assert(Math.abs(g.mission.soil.total()-before)<1e-6)
+ const after=ground.sample(0,9.4)
+ assert(Math.abs(after-ground.sample(0,9.4,ground.start))>.01)
+ tap('KeyG');tap('KeyN')
+ assert.equal(g.s.type,'dozer')
+ assert(Math.abs(after-g.w.field.sample(0,9.4))<.01)
+ tap('Escape');g.dispatch('again');draw(2)
+ assert.equal(g.w.field.sample(0,9.4),ground.sample(0,9.4,ground.start))
+ assert(!g.mission.soil.moved)
+ console.log('PASS dune overlook, dig, rotate, discharge, swap, doze, preserve, rebuild')
 }catch(err){
  console.error(err.name,err.message,err.stack?.split('\n').filter(x=>x.length<300).slice(-5))
  process.exitCode=1

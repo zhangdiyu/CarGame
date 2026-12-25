@@ -156,14 +156,14 @@ export function makeCN(spec) {
   const [,,,paint,L,W,H,R,hood,rake,top,B,ax1,ax2]=profiles[k]
   const root=new T.Group(), roofGear=new T.Group()
   // Overall dimensions include both mirrors, hitch step and front plate.
-  root.scale.set(.951,1,Math.min(1,4.417/(L+.132)))
+  root.scale.set(.951,1,Math.min(1,5.15/(L+.132)))
   root.name=spec.id;roofGear.name='equipment';root.add(roofGear)
   const make=(roughness,metalness,other={})=>new T.MeshStandardMaterial({
     vertexColors:true,roughness,metalness,side:T.DoubleSide,...other
   })
   const materials={
-    paint:make(.25,.22),alloy:make(.192,.78),vinyl:make(.67,.05),lens:make(.125,.41),
-    glass:make(.115,.24,{transparent:true,opacity:.49,depthWrite:false,side:T.FrontSide}),
+    paint:new T.MeshPhysicalMaterial({vertexColors:true,side:T.DoubleSide,roughness:.276,metalness:.12,clearcoat:.82,clearcoatRoughness:.128}),alloy:make(.192,.78),vinyl:make(.67,.05),lens:make(.125,.41),
+    glass:new T.MeshPhysicalMaterial({vertexColors:true,roughness:.088,metalness:.1,ior:1.51,transparent:true,opacity:.41,depthWrite:false,clearcoat:1,clearcoatRoughness:.056}),
     light:make(.14,.18,{emissive:0xfff4d5}),ruby:make(.15,.21,{emissive:red}),blue:make(.15,.2,{emissive:blue})
   }
   const {batch,finish}=tools(materials)

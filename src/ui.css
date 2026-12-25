@@ -125,3 +125,66 @@ h1,h2,h3,p{margin:0}h2{letter-spacing:.025em;font-size:clamp(23px,2.18vw,36px);f
 @media(max-width:999px){.collection{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}}
 @media(max-width:659px){.collection{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.collection button b{font-size:12px}.collection button i{top:4px}#tools .albumBtn b{display:none}#tools .albumBtn{height:36px;width:36px;padding:0}}
 
+/* Worksite controls. Keep the centre of the frame free for the tool. */
+:root{--ink:#1a2124;--paper:#f0efe9;--sun:#f3b543;--teal:#334c53;--panel:rgba(19,24,26,.88);font-weight:600}
+#grade{background:linear-gradient(0deg,#0a1013c2,transparent 24%,transparent 78%,#131c244a),linear-gradient(90deg,#10171658,transparent 34%)}
+#logo{transform:none;filter:none;gap:.49em;letter-spacing:.11em;line-height:1;font-size:clamp(24px,3.55vh,52px);font-weight:770}
+#logo strong,#logo strong+strong{color:#f7f6f1;-webkit-text-stroke:0;margin:0;text-shadow:0 1px 7px #0006}
+#logo strong:before{display:none}
+#logo strong+strong{margin-top:.62em;letter-spacing:.235em;font:600 .315em system-ui;letter-spacing:.21em}
+#badge{margin:0;filter:none;transform:none;display:grid;place-items:center;align-self:center;width:1.52em;height:1.52em;background:#f1b43c;border-radius:4px}
+#badge svg{width:68%;height:68%}
+button{transition:background .18s,color .18s,border-color .2s,transform .18s}
+button:hover{transform:translateY(-1px);filter:brightness(1.08)}
+#tools button,#tools .albumBtn,#ops button,.rail>button,#destination button,#destination #roam,.round,#types button,#job,#extra,#tip,#toast,#ops button.special.swap{background:var(--panel);color:#f2f3f2;border:1px solid #ffffff28;box-shadow:0 4px 12px #08111520;border-radius:6px;backdrop-filter:blur(11px);font-weight:600}
+#tools button svg,#ops button svg{stroke-width:1.85}
+#tools .connected{color:#f5bc4d}
+#tools{gap:.62vw}
+#types{gap:.35vh;top:48%}
+#types button{height:clamp(34px,6.05vh,72px);min-width:9.4em;letter-spacing:.04em;font-size:clamp(13px,1.22vw,22px);padding:0 .9em;border-radius:3px}
+#types button.selected,#dots.med button.on,#ops button.special,#yard,.action{background:#f4b643;border:1px solid #fed07c;box-shadow:0 3px 14px #171c191f;color:#131a1e;transform:none;border-radius:5px;font-weight:700}
+#types button.selected:after{display:none}
+.typeNumber,#types small{font:500 .77em ui-monospace,monospace;color:#bdc4c8;margin-right:.54em}
+#types button.selected .typeNumber,#types button.selected small{color:#644113}
+#types small{margin-left:auto;margin-right:.04em;font-size:.84em}
+#yard{position:absolute;left:var(--edge);top:68.7%;padding:0 .78em;min-width:9.4em;height:clamp(38px,6.1vh,72px);font-size:clamp(13px,1.22vw,22px);gap:.58em}
+#yard .key{margin-left:auto}
+#garage #vehicleName{font-size:clamp(21px,2.08vw,42px);letter-spacing:.035em;text-shadow:0 2px 8px #0006;color:#fff;font-weight:700}
+#dots.med button{background:#101418ba;border-radius:4px;font-weight:500}
+#dots:not(.med) button{height:4px;width:1.65em;border-radius:2px}
+#dots:not(.med) button.on{background:#f4b643}
+.key,#tip .key,.action .key{background:#121a20cc;color:#fff;border-radius:3px;font-weight:650}
+#tip .key{background:#e9e7de;color:#1e272a}
+#extra em{color:#e6bd70;font-style:normal}
+#job,#extra,#tip,#ops button.special,#toast{border-radius:5px;font-weight:580;font-size:clamp(12px,1.12vw,20px);font-variant-numeric:tabular-nums}
+#ops button.special{padding:.92em 1em}
+#job b{color:#f9b74e;font-weight:700}
+#ops{gap:7px}
+#extra,#ops,#tip{bottom:4.6vh}
+#extra,#tip{min-height:3.14em}
+#dialog,#dialog.archive,.collection button,.menus button,.ctrl button,.foot button:not(.action),.scenes button{border-radius:7px;box-shadow:0 3px 12px #1111;border:0}
+#dialog{background:#e8e7e2}
+.menus button,.ctrl button,.foot button:not(.action),.collection button,.scenes button{background:#f8f8f5}
+.collection .chosen,.scenes button.chosen,.menus button.chosen,.ctrl button.chosen{background:#ffcf76;box-shadow:0 0 0 2px #edb348}
+#boot{background:#191f23;color:#efebe1}
+.loading{border-color:#f1b549;border-right-color:#ffffff2e}
+.joystick{filter:none;opacity:.86;font-size:clamp(10px,.94vw,16px)}
+.joystick .base{background:#11191d9c;box-shadow:none;border:1px solid #fff6}
+.joystick .base i{background:#f9c360;border:2px solid #f7dca7;box-shadow:none}
+body.earthwork #world{cursor:grab}
+body.earthwork #ops button{font-size:clamp(12px,1.04vw,18px)}
+body.earthwork #tip{opacity:.9}
+@media(max-height:630px){#types{top:44%}#types button{min-height:27px;height:6vh}#yard{top:65%;height:7vh;min-height:31px}}
+@media(max-width:1070px){#tip{bottom:13vh}#ops button.special{padding:.82em .75em}#types button,#yard{font-size:12px}#tools{gap:6px}}
+@media(max-aspect-ratio:1/1){
+ #types{top:17.5%;gap:.5vw}#types button{min-width:0;width:15.4vw;height:auto;padding:.72em .1em;font-size:clamp(10px,2.8vw,16px)}
+ #types .typeNumber,#types small{display:none}
+ #yard{top:22.3%;height:37px;font-size:13px}
+ #tools button,#tools .albumBtn{height:33px;min-width:33px;width:33px}
+ #logo{font-size:20px;top:3vh}#tools{top:3vh}
+ #job{top:10.6vh}
+ #tip{bottom:16.6vh}
+ #extra{bottom:10.5vh}
+ #ops{bottom:3vh}
+ #ops button.special,#ops button.special.swap{font-size:12px}
+}

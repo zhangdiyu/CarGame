@@ -8,18 +8,70 @@ export async function loadLand(){
     const m=await loader.loadAsync(src)
     m.colorSpace=T.SRGBColorSpace;m.anisotropy=8
     m.wrapS=m.wrapT=T.RepeatWrapping
-    if(name==='canopy')m.mapping=T.EquirectangularReflectionMapping
+    if(name==='canopy'||name==='dunes')m.mapping=T.EquirectangularReflectionMapping
     tex[name]=m
  }))
 }
-export function finishCar(root){
- if(!tex.canopy)return
+// Each rigid part has object-space finish coordinates, so dirt and grain
+// travel with moving panels, bucket teeth, track links and wheel assemblies.
+export function finishCar(root,environment=tex.canopy){
+ const installed=new Set()
  root.traverse(o=>{
-   if(!o.isMesh||!o.material.isMeshStandardMaterial)return
+   if(!o.isMesh||!o.material?.isMeshStandardMaterial)return
    const m=o.material
-   m.envMap=tex.canopy
-   m.envMapIntensity=m.metalness>.4?1.55:m.roughness<.28?1.04:.39
+   if(installed.has(m))return
+   installed.add(m)
+   const machine=!!root.userData.machine
+   const glass=m.transparent||o.name==='glass'||o.name==='tint'
+   const metal=m.metalness>.4
+   m.envMap=environment||null
+   m.envMapIntensity=glass?1.22:metal?1.68:m.roughness<.39?.94:.38
+   if(m.transparent){m.depthWrite=false;m.forceSinglePass=true;o.castShadow=false}
    m.fog=false
+   if(glass||!m.vertexColors||m.emissive.getHex())return
+   const mixed=!!m.userData.mixedFinish
+   m.customProgramCacheKey=()=>['coachwork3',machine,mixed].join('-')
+   m.onBeforeCompile=shader=>{
+     shader.vertexShader='varying vec3 panelPoint;varying vec3 panelNormal;'+
+       (mixed?'attribute vec2 finish; varying vec2 panelFinish;':'')+'\n'+
+       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\npanelPoint=position;panelNormal=normal;'+(mixed?'panelFinish=finish;':''))
+     shader.fragmentShader=`varying vec3 panelPoint;varying vec3 panelNormal;
+       ${mixed?'varying vec2 panelFinish;':''}
+       float paintNoise(vec3 q){
+         q=fract(q*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);
+       }
+       float fleck(vec3 q){
+         vec3 i=floor(q),u=fract(q);u=u*u*(3.-2.*u);
+         return mix(mix(mix(paintNoise(i),paintNoise(i+vec3(1,0,0)),u.x),
+           mix(paintNoise(i+vec3(0,1,0)),paintNoise(i+vec3(1,1,0)),u.x),u.y),
+           mix(mix(paintNoise(i+vec3(0,0,1)),paintNoise(i+vec3(1,0,1)),u.x),
+           mix(paintNoise(i+vec3(0,1,1)),paintNoise(i+vec3(1)),u.x),u.y),u.z);
+       }
+     `+shader.fragmentShader.replace('#include <color_fragment>',`
+       #include <color_fragment>
+       vec3 shell=panelPoint;
+       float patches=fleck(shell*8.5);
+       float chips=fleck(shell*vec3(41.,79.,51.));
+       float grit=paintNoise(floor(shell*365.));
+       float foot=1.-smoothstep(.1,1.04,panelPoint.y+.32*patches);
+       float specks=smoothstep(.67,.85,chips*.63+grit*.37);
+       float film=(patches*.16+specks*.46+.042)*foot*${machine?'1.0':'.36'};
+       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.234,.161,.092),film);
+       diffuseColor.rgb*=.975+.035*grit+.021*patches;
+       ${machine?`float rim=1.-max(max(abs(panelNormal.x),abs(panelNormal.y)),abs(panelNormal.z));
+       float wear=smoothstep(.071,.205,rim)*smoothstep(.47,.79,chips)*.51;
+       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.207,.173),wear);`:''}
+     `).replace('#include <roughnessmap_fragment>',`
+       #include <roughnessmap_fragment>
+       ${mixed?'roughnessFactor=panelFinish.x;':''}
+       roughnessFactor=clamp(roughnessFactor+.27*film+.082*(patches-.5)+.064*(grit-.5),.075,.97);
+     `).replace('#include <metalnessmap_fragment>',`
+       #include <metalnessmap_fragment>
+       ${mixed?'metalnessFactor=panelFinish.y;':''}
+       metalnessFactor=mix(metalnessFactor,0.,film);
+       ${machine?'metalnessFactor=mix(metalnessFactor,.86,wear);':''}
+     `)
+   }
  })
 }
 export function groundMaterial(l,original,geometry,road){
@@ -27,7 +79,7 @@ export function groundMaterial(l,original,geometry,road){
  const natural=wild||l.theme==='quarry'
  const mat=new T.MeshStandardMaterial({map:original,roughness:l.weather==='rain'?.43:.89})
  if(!tex.loam)return mat
- const a=geometry.attributes.position,mask=new Float32Array(a.count),dense=l.theme==='forest'
+ const a=geometry.attributes.position,mask=new Float32Array(a.count),dense=l.theme==='forest'||l.mode==='dig'
  for(let i=0;i<a.count;i++){
    const x=a.getX(i),z=a.getZ(i)
    mask[i]=road.nearest(x,z)+.3*sin(x*3.6+cos(z*.4))+.26*cos(z*3.1+sin(x))
@@ -52,8 +104,12 @@ export function groundMaterial(l,original,geometry,road){
     float edge=smoothstep(3.34,4.27,verge+(dirt.r-.16)*1.4);
     float wetSpot=smoothstep(.025,.15,diffuseColor.b-diffuseColor.r);
     float speck=mix(dirt.r,green.g,edge);
-    float mask=mix(1.,.0,edge);
     float tire=1.-smoothstep(.13,.48,abs(verge-.92));
+    float mask=mix(1.,.0,edge);
+    // Water first fills hollows and tyre paths. Drier patches keep their
+    // rough normals, providing a broken reflection rather than a mirror.
+    float pools=mask*smoothstep(.086,.157,broad.r*.76+dirt.r*.24-.064*tire-.027*rain);
+    float filmWater=mask*max(wetSpot,(1.-pools)*(.6+.37*rain));
     vec3 base=diffuseColor.rgb;
     vec3 earth=dirt*vec3(1.48,1.41,1.28)*(.71+broad.r*1.88)*(.78+.48*base.r)*(1.-.16*tire);
     vec3 moss=green*vec3(1.18,1.08,.97)*(.48+base.g*1.5);
@@ -62,7 +118,8 @@ export function groundMaterial(l,original,geometry,road){
       diffuseColor.rgb*=.61+smoothstep(.047,.31,broad.r)*.46;
       float leafShadow=smoothstep(.088,.196,broad.g+.21*dirt.r);
       diffuseColor.rgb*=mix(vec3(.52,.66,.78),vec3(1.12,1.1,1.),leafShadow);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.08,.116,.105),wetSpot*.76);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.064,.076,.054),wetSpot*.68);
+      diffuseColor.rgb*=1.-filmWater*.32;
     }else if(kind<1.5){
       diffuseColor.rgb=mix(mix(earth*1.46,moss*1.28,edge),base,.26);
     }else if(kind<2.5)diffuseColor.rgb=mix(earth*1.76,base,.34);
@@ -70,12 +127,17 @@ export function groundMaterial(l,original,geometry,road){
     else diffuseColor.rgb=mix(base*(.71+dirt.r*1.44),moss*1.14,edge);
     `).replace('#include <roughnessmap_fragment>',`
     #include <roughnessmap_fragment>
-    if(kind<.5)roughnessFactor=mix(mix(.195+.36*wet-.11*tire,.89,edge),.104,max(rain*.37*mask,wetSpot));
+    if(kind<.5)roughnessFactor=mix(mix(.47+.2*wet-.1*tire,.91,edge),.083,smoothstep(.14,.78,filmWater));
     if(kind>2.5)roughnessFactor=mix(roughnessFactor,.21,mask*rain);
     `).replace('#include <normal_fragment_maps>',`
     #include <normal_fragment_maps>
     vec2 slope=vec2(dFdx(speck),dFdy(speck));
-    float k=(kind<2.5?2.6:.58)*(1.-wetSpot*.84);
+    float k=(kind<2.5?2.36:.58)*(1.-wetSpot*.84);
+    if(kind<.5){
+      k*=1.-.74*filmWater;
+      vec2 ripples=vec2(sin(st.y*61.+2.3*sin(st.x*4.)),sin(st.x*26.+st.y*6.));
+      normal=normalize(normal+mat3(viewMatrix)*vec3(ripples.x,0.,ripples.y)*(.026*filmWater));
+    }
     normal=normalize(normal+vec3(-slope*k,0.0));
     `)
  }
@@ -155,7 +217,7 @@ function flower(rand){
 }
 export function woodland(group,l,r,rand,colliders,occluders){
  if(!tex.loam)return
- const forest=l.theme==='forest',green=!['quarry','snow'].includes(l.theme)
+ const forest=l.theme==='forest'||l.mode==='dig',green=!['quarry','snow'].includes(l.theme)
  const poses=Array.from({length:9},()=>[]),o=new T.Object3D()
  const add=(k,x,z,scale,ys=scale,zs=scale,yaw=rand()*6.28,off=0,tilt=0)=>{
     o.position.set(x,r.height(x,z)+off,z);o.rotation.set(0,yaw,tilt);o.scale.set(scale,ys,zs);o.updateMatrix()

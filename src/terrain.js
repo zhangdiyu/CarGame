@@ -16,6 +16,7 @@ export function box(g,c,x,y,z,w,h,d,r=0){
 }
 export function dispose(g){
  const set=new Set();g.traverse(o=>{if(o.isInstancedMesh)o.dispose()
+ if(o.isReflector)o.getRenderTarget().dispose()
  if(o.geometry)set.add(o.geometry)
  if(o.material)for(let m of [].concat(o.material)){set.add(m);if(m.map&&!Object.values(tex).includes(m.map))set.add(m.map)}})
  set.forEach(x=>x.dispose());g.removeFromParent()
@@ -167,7 +168,7 @@ export function landscape(l){
    catalog.get(key).poses.push(o);items.push(o)
    if(hit)colliders.push({x,z,r:hit*scale,kind})
  }
- const forest=theme==='forest'&&!!tex.loam
+ const forest=(theme==='forest'||mode==='dig')&&!!tex.loam
  for(let a of l.props)if(!forest||(!home&&['clinic','bear','fence','lamp','cottage','barrier','cone'].includes(a[0])))place(...a)
  const gap=(x,z,rad=1)=>nearest(x,z)>4+rad&&!items.some(o=>o.radius>.8&&hypot(o.x-x,o.z-z)<o.radius+rad)&&!(mode==='ducks'&&hypot(x-pondX,z-pondZ)<6)&&!(mode==='dig'&&hypot(x-l.points[0][0],z-l.points[0][1])<10)
  if(!forest)for(let i=0;i<315;i++){
