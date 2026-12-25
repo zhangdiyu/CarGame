@@ -80,7 +80,7 @@ export function horizon(group,field){
  let lastCount=0,lastStart=0
  for(let j=0;j<194;j++){
    const r=size+j*.318+j*j*.0099
-   const count=n/(j<4?1:j<19?2:j<52?4:j<120?8:16)
+   const count=n/(j<4?1:j<19?2:j<52?4:8)
    const first=p.length/3
    for(let k=0;k<4;k++)for(let i=0;i<count;i++){
      const l=(2*i/count-1)*r
@@ -146,10 +146,10 @@ function spring(root){
        float wave=sin(31.*at.z+2.*sin(2.2*at.x+.81*clock)+3.4*clock);
        float wind=sin(dot(at.xz,vec2(8.7,13.1))+1.5*clock+1.2*wave);
        vec3 N=normalize(vec3(.021*wind,1.,.023*wave+.015*wind));
-       float fresnel=.16+.67*pow(1.-max(0.,dot(eye,N)),3.);
+       float fresnel=.12+.58*pow(1.-max(0.,dot(eye,N)),3.);
        vec2 q=projected.xy/max(.001,projected.w)+N.xz*.19;
-       vec3 mirrored=mix(vec3(.28,.48,.64),texture2D(tDiffuse,clamp(q,.001,.999)).rgb,reflections);
-       vec3 body=mix(vec3(.21,.208,.083),vec3(.012,.114,.115),smoothstep(.03,1.63,depth));
+       vec3 mirrored=mix(vec3(.26,.39,.44),texture2D(tDiffuse,clamp(q,.001,.999)).rgb,reflections);
+       vec3 body=mix(vec3(.23,.20,.11),vec3(.023,.098,.09),smoothstep(.03,1.63,depth));
        vec3 col=mix(body,mirrored,fresnel);
        col+=vec3(2.6,2.2,1.5)*pow(max(0.,dot(reflect(-eye,N),normalize(vec3(-.92,.43,.32)))),780.);
        gl_FragColor=vec4(col,1.);
@@ -273,7 +273,7 @@ function oasis(parent,colliders){
    if(sin(u*.56+side)+sin(u*.85-.6)>.87)continue
    const v=bank(u,side)+side*(rng01()**2*1.07-.13),[x,z]=world(u,v)
    const h=duneHeight(x,z)-.05,s=(.36+.69*rng01())*(.83+.35*sin(.73*u+side))
-   c.setHex([0x5f661d,0x797025,0x434d16,0x525d20,0x8b7b30][i%5])
+   c.setHex([0x81924a,0x858746,0x617338,0x697a3b,0x9a914f][i%5])
    for(let j=0;j<4;j++){
      const a=rng01()*PI*2,k=rng01()*.34
      blade(x,h,z,.024+.018*rng01(),cos(a)*k,s*(.51+.5*rng01()),sin(a)*k,a+.8)
@@ -296,7 +296,7 @@ function oasis(parent,colliders){
      limb(fork,new T.Vector3(X,top,Z),.011*h)
      for(let j=0;j<72;j++){
        const b=rng01()*PI*2,r=sqrt(rng01())*h*.145,Y=top+h*.093*rng01()-r*.58
-       c.setHex([0x52621a,0x37481c,0x687e25,0x788131,0x455824][j%5]).multiplyScalar(.68+rng01()*.58)
+       c.setHex([0x697b35,0x556932,0x81924a,0x8f994d,0x61773c][j%5]).multiplyScalar(.68+rng01()*.58)
        blade(X+r*cos(b),Y,Z+r*sin(b),(.012+rng01()*.011)*h,.054*h*cos(b),-h*(.052+rng01()*.16),.051*h*sin(b),b+1.24)
      }
    }
@@ -306,7 +306,7 @@ function oasis(parent,colliders){
    const u=rng01()*16-16,v=bank(u,1)+.44+rng01()*4.53
    const [x,z]=world(u,v),y=duneHeight(x,z)-.03
    const a=rng01()*PI*2,r=.22+.29*rng01()
-   c.setHex([0x606421,0x4e611c,0x627626,0x364815][i%4])
+   c.setHex([0x727a39,0x5f7134,0x768849,0x4d6433][i%4])
    blade(x,y,z,.054,cos(a)*r,.35+.32*rng01(),sin(a)*r,a+.8)
  }
  for(let i=0;i<21;i++){

@@ -14,13 +14,17 @@ function include(r,i,j){
 
 export function sandMaterial(tint=0xf0e4d2,wind=false){
  const mat=new T.MeshStandardMaterial({color:tint,vertexColors:true,roughness:.94,metalness:0,side:T.DoubleSide})
- if(wind)mat.color.setRGB(1.41,.975,.48)
+ if(wind)mat.color.setRGB(1.16,.99,.79)
  if(tex.sand){
    mat.map=tex.sand
    if(!wind){mat.bumpMap=tex.sand;mat.bumpScale=.006}
    mat.customProgramCacheKey=()=>wind?'aeolian':'loose'
    // Break the repeat on the large slopes, with a finer layer of mineral grit.
    mat.onBeforeCompile=shader=>{
+     if(wind)shader.vertexShader=shader.vertexShader
+       .replace('#include <common>','#include <common>\n varying vec3 duneWorld; varying vec3 duneNormal;')
+       .replace('#include <begin_vertex>','#include <begin_vertex>\n duneWorld=(modelMatrix*vec4(position,1.)).xyz; duneNormal=normalize(mat3(modelMatrix)*normal);')
+     if(wind)shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n varying vec3 duneWorld; varying vec3 duneNormal;')
      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
        vec2 st=vMapUv;
        vec3 granules=texture2D(map,st).rgb;
@@ -30,7 +34,16 @@ export function sandMaterial(tint=0xf0e4d2,wind=false){
        ${wind?`
          // Wind-ripple trains disappear under fresh cuts and at grazing
          // viewing angles where their wavelengths would alias.
-         vec2 p=st/.74;
+         vec2 p=duneWorld.xz;
+         float facing=dot(duneNormal,normalize(vec3(-.87,.43,.32)));
+         float shade=1.-smoothstep(-.35,.42,facing);
+         float steep=1.-clamp(duneNormal.y,0.,1.);
+         vec3 ancient=texture2D(map,mat2(.71,.7,-.7,.71)*st*.075+.31).rgb;
+         float mineral=ancient.r*.72+ancient.g*.28;
+         float strata=sin(duneWorld.y*.57+p.x*.034-p.y*.028+(mineral-.5)*3.);
+         float distant=smoothstep(40.,170.,length(vViewPosition));
+         diffuseColor.rgb*=mix(vec3(.81,.79,.76),vec3(1.08,1.035,.98),clamp(.7-shade*.66+mineral*.18,0.,1.));
+         diffuseColor.rgb*=1.+(strata*.055+(mineral-.5)*.16)*smoothstep(.08,.45,steep)*(1.-.42*distant);
          float bend=.14*sin(.72*p.y+.36*p.x)+.055*sin(2.1*p.y+.2*p.x);
          float phase=28.*(p.x-.26*p.y+bend)+1.2*sin(2.5*p.x+.32*p.y)+.22*sin(4.3*p.y+2.8*p.x);
          float strength=(1.-smoothstep(.36,1.84,fwidth(phase)))*smoothstep(.79,.96,vColor.r);
@@ -51,6 +64,12 @@ export function sandMaterial(tint=0xf0e4d2,wind=false){
          diffuseColor.rgb*=1.+.066*grains*(1.-smoothstep(9.,27.,length(vViewPosition)));
 
        `:''}
+     `).replace('#include <roughnessmap_fragment>',`
+       #include <roughnessmap_fragment>
+       ${wind?'roughnessFactor=mix(roughnessFactor,.78,strength*.6);':''}
+     `).replace('#include <normal_fragment_maps>',`
+       #include <normal_fragment_maps>
+       ${wind?'normal=normalize(normal+mat3(viewMatrix)*vec3(-.18*cos(phase)*strength,0.,.047*cos(phase)*strength));':''}
      `)
    }
  }

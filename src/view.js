@@ -56,7 +56,7 @@ function post(){
  void main(){
  vec2 q=v-.5; float z=readZ(v);
  float depthBlur=smoothstep(.19,.81,abs(z-focus)/max(1.,z));
- float amount=mix(.124+.24*forest,.45,home)*depthBlur;
+ float amount=mix(.095+.13*forest,.27,home)*depthBlur;
  vec3 c=texture2D(src,v).rgb;vec3 b=c*1.5;float w=1.5;
  if(amount>.012){
   for(int i=0;i<12;i++){
@@ -80,7 +80,7 @@ function post(){
  // The sun is projected from the same direction as the shadow camera.
  // Light leaks through visible gaps only. Nearby subjects stay in focus.
  vec3 light=texture2D(bloom,v).rgb;
- c+=light*(.16+forest*.19);
+ c+=light*(.13+forest*.12);
  if(sunUv.z>.001){
    vec2 dir=sunUv.xy-v;
    float halo=exp(-dot(dir,dir)*2.8)*sunUv.z;
@@ -240,13 +240,13 @@ export class View{
    this.rim.intensity=night?.44:dusk?1.3:.74
    this.scene.fog=new T.FogExp2(w.fogColor,night?.045:rain?.03:l.theme==='forest'?.014:.024)
    if(l.theme==='forest'||l.mode==='dig'){
-    this.sun.color.set(rain?0xfff3db:0xffe2ae);this.sun.intensity=rain?2.42:3.68
-    this.hemi.intensity=rain?1.21:1.04;this.hemi.groundColor.set(0xb4af99);this.rim.position.set(8,8,12);this.rim.intensity=.55;this.scene.fog.density=rain?.017:.014;this.rim.color.setHex(0xe4f1ff)
+    this.sun.color.set(rain?0xfff3db:0xffe2ae);this.sun.intensity=rain?2.3:3.05
+    this.hemi.intensity=rain?1.21:1.04;this.hemi.groundColor.set(0xb4af99);this.rim.position.set(8,8,12);this.rim.intensity=.42;this.scene.fog.density=rain?.017:.014;this.rim.color.setHex(0xe4f1ff)
    }else {this.rim.position.set(5,8,-14);this.rim.color.setHex(0xffefcb)}
    if(l.mode==='pit'){
-     this.sun.color.setHex(0xffe8ce);this.sun.intensity=4.42
+     this.sun.color.setHex(0xffe8ce);this.sun.intensity=3.45
      this.hemi.color.setHex(0xbcd9fc);this.hemi.groundColor.setHex(0xc2a482)
-     this.hemi.intensity=1.04;this.rim.intensity=.216
+     this.hemi.intensity=.98;this.rim.intensity=.216
      this.scene.fog.density=.0043
    }
    this.post.m.uniforms.luma.value=l.mode==='pit'?.92:1

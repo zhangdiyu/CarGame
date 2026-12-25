@@ -27,9 +27,9 @@ export function quarry(){
      vec3 d=normalize(ray);float h=max(0.,d.y);
      float s=max(0.,dot(d,normalize(vec3(-.92,.43,.32))));
      vec2 st=vec2(.5+atan(d.z,d.x)*.159155,.58+asin(h)*.245);
-     vec3 air=mix(vec3(.63,.72,.73),vec3(.053,.34,.65),1.-exp(-5.4*h));
-     vec3 c=mix(air,texture2D(env,st).rgb,.23);
-     c+=vec3(1.,.85,.62)*(.24*pow(s,14.)+.29*pow(s,295.)+3.*pow(s,4100.));
+     vec3 air=mix(vec3(.87,.69,.51),vec3(.17,.37,.6),smoothstep(0.,.58,h));
+     vec3 c=mix(air,texture2D(env,st).rgb,.11);
+     c+=vec3(1.,.76,.46)*(.22*pow(s,9.)+.27*pow(s,180.)+2.7*pow(s,4100.));
      gl_FragColor=vec4(c,1.);
      #include <colorspace_fragment>
    }`}))
