@@ -246,7 +246,7 @@ export class View{
    if(l.mode==='pit'){
      this.sun.color.setHex(0xffe8ce);this.sun.intensity=3.45
      this.hemi.color.setHex(0xbcd9fc);this.hemi.groundColor.setHex(0xc2a482)
-     this.hemi.intensity=1.13;this.rim.intensity=.216
+     this.hemi.intensity=.98;this.rim.intensity=.216
      this.scene.fog.density=.0043
    }
    this.post.m.uniforms.luma.value=l.mode==='pit'?.92:1
