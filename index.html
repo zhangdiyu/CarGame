@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-Hans"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="#304d45"><title>松果湾小车队 · Pinecone Bay</title><style>/*STYLE*/</style></head>
+<body>
+<canvas id="world" aria-label="松果湾三维驾驶场"></canvas>
+<div id="grade"></div>
+<div id="garage">
+  <header id="logo"><div id="badge"></div><div><strong data-text="松果湾">松果湾</strong><strong data-text="小车队">小车队</strong></div></header>
+  <nav id="types"></nav>
+  <div class="rail" id="switch"><button id="prev" aria-label="上一辆"></button><div><div id="vehicleName"></div><div id="dots"></div></div><button id="next" aria-label="下一辆"></button></div>
+  <div id="destination"><button id="choose"></button><button id="roam"></button></div>
+  <div id="startbox"><button class="action" id="start"></button></div>
+</div>
+<div id="tools"></div>
+<div id="hud" hidden>
+ <div id="joysticks" hidden></div><div id="job"></div><div id="pin"></div>
+ <div id="extra"></div><div id="tip"></div><div id="ops"></div>
+</div>
+<div id="cover" hidden><section id="dialog" role="dialog" aria-modal="true"></section></div>
+<div id="toast" role="status"></div>
+<div id="boot"><div class="loading"></div><b id="bootText">正在准备松果湾…</b></div>
+<script>window.addEventListener('unhandledrejection',function(e){if(!document.getElementById('boot').hidden)document.getElementById('bootText').textContent='无法启动 '+(e.reason?.message||'请重新打开游戏')});window.addEventListener('error',function(e){if(!document.getElementById('boot').hidden)document.getElementById('bootText').textContent='启动遇到问题，请用开启图形加速的 Chrome 或 Edge 浏览器打开。 '+e.message})</script>
+<script>/*GAME*/</script></body></html>

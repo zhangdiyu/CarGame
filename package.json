@@ -1,0 +1,17 @@
+{
+  "name": "pinecone-bay",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "thumbnails": "node render-thumbs.mjs",
+    "test": "node tests.mjs && node test-rig.mjs && node test-flow.mjs"
+  },
+  "dependencies": {
+    "three": "0.160.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}
