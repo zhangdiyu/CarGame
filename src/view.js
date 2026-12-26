@@ -2,7 +2,7 @@ import * as T from 'three'
 import {V,put,box,ball,dispose,clamp,sin,cos,hypot,PI,abs,min,max,mix,rng} from './terrain.js'
 import {finishCar,tex} from './natural.js'
 import {wrap,dist} from './drive.js'
-const tmp=V(),F=V(),A=V(),dummy=new T.Object3D()
+const tmp=V(),F=V(),A=V(),upAxis=V(0,1,0),dummy=new T.Object3D()
 function contact(){
  const cv=document.createElement('canvas');cv.width=cv.height=128
  const c=cv.getContext('2d'),g=c.createRadialGradient(64,64,0,64,64,64)
@@ -145,6 +145,7 @@ export class View{
   this.gl.outputColorSpace=T.SRGBColorSpace
   this.gl.shadowMap.enabled=true;this.gl.shadowMap.type=T.PCFSoftShadowMap
   const scene=this.scene=new T.Scene()
+  this.followEye=V();this.followFocus=V();this.resetLook()
   this.camera=new T.PerspectiveCamera(38,1,.15,248)
   this.sun=put(scene,new T.DirectionalLight(0xffefc4,2.08),-10,18,8)
   this.hemi=put(scene,new T.HemisphereLight(0xfffbef,0xe3cfb6,1.72))
@@ -253,6 +254,51 @@ export class View{
    })
    mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
  }
+ resetLook(){
+   this.lookYaw=0;this.lookPitch=0;this.lookHold=0
+ }
+ // Stick input changes the view, never the steering or the follow heading.
+ lookAround(s,k,dt){
+   const dx=k.rx*dt*2.6,dy=k.ry*dt*1.45
+   const q=this.aerial?this.overlook:this.orbit
+   if(q){
+     this.resetLook()
+     if(!dx&&!dy)return
+     q.yaw=wrap(q.yaw+dx)
+     // Street cameras turn in place. The other cameras orbit a subject.
+     if(q.spot)q.pitch=clamp(q.pitch-dy,-1.35,1.45)
+     else if(this.aerial)q.pitch=clamp(q.pitch+dy,-.09,1.53)
+     else q.pitch=clamp(q.pitch+dy,s.patrol?.04:-.08,1.46)
+     return
+   }
+   if(dx||dy){
+     this.lookYaw=wrap(this.lookYaw+dx)
+     this.lookPitch+=dy
+     this.lookHold=.55
+   }else if(this.lookHold>0)this.lookHold-=dt
+   else if(this.lookYaw||this.lookPitch){
+     const decay=Math.exp(-dt*6.5)
+     this.lookYaw*=decay;this.lookPitch*=decay
+     if(abs(this.lookYaw)+abs(this.lookPitch)<.0005)this.resetLook()
+   }
+ }
+ applyLook(s,cabin){
+   const eye=this.camera.position,focus=this.focus
+   const pivot=cabin?A.copy(eye):A.set(s.x,s.y+1.2,s.z)
+   const ref=cabin?focus:pivot
+   const elevation=Math.atan2(eye.y-ref.y,hypot(eye.x-ref.x,eye.z-ref.z))
+   this.lookPitch=clamp(this.lookPitch,(cabin?-1.22:.025)-elevation,1.43-elevation)
+   const right=F.set(eye.z-focus.z,0,focus.x-eye.x).normalize()
+   const rotate=p=>p.sub(pivot).applyAxisAngle(right,-this.lookPitch).applyAxisAngle(upAxis,-this.lookYaw).add(pivot)
+   rotate(focus)
+   if(cabin)return
+   rotate(eye)
+   // Check the new sight line as well as the original follow shot.
+   for(let i=1;i<=10;i++){
+     const u=i/10,h=this.world.height(mix(s.x,eye.x,u),mix(s.z,eye.z,u))
+     eye.y=max(eye.y,pivot.y+(h+.3-pivot.y)/u)
+   }
+ }
  setScenic(id){
    this.overlook=[
      null,
@@ -309,6 +355,7 @@ export class View{
    if(this.model&&this.modelDay===day)day.bind(this.model.root,true)
  }
  setModel(model){
+   this.resetLook()
    if(this.model)dispose(this.model.root)
    this.modelDay=this.world?.daylight
    finishCar(model.root,this.world?.background||tex.canopy,!!this.modelDay)
@@ -345,7 +392,8 @@ export class View{
      target.y+=high?.11:working?.95:s.type==='post'?1.29:1.12
      if(working){target.x+=cos(s.camYaw)*.64;target.z+=sin(s.camYaw)*.64}
      A.set(s.x-sin(a)*offset,s.y+lift,s.z+cos(a)*offset)
-     cam.position.lerp(A,this.snap?1:1-Math.exp(-dt*9.3))
+     // Smooth the unrotated rig so the previous stick offset never feeds back.
+     cam.position.copy(this.followEye.lerp(A,this.snap?1:1-Math.exp(-dt*9.3)))
    }
    if(s.race||s.patrol){
      const a=s.camYaw,boost=s.race?clamp(s.boost*3):0
@@ -430,7 +478,10 @@ export class View{
      this.post.m.uniforms.clipStart.value=near
    }
    this.post.m.uniforms.pixelAngle.value=.00412*Math.tan(fov*PI/360)
-   this.focus.lerp(target,this.snap||home?1:1-Math.exp(-dt*12))
+   this.focus.copy(this.followFocus.lerp(target,this.snap||home?1:1-Math.exp(-dt*12)))
+   if(!home&&!this.orbit&&!this.aerial&&(this.lookYaw||this.lookPitch)){
+     this.applyLook(s,isDig&&far&&this.model.cabinEye)
+   }
    if(!station)this.world.clearCamera?.(cam.position,this.focus,s)
    cam.lookAt(this.focus);cam.updateMatrixWorld();this.snap=false
    this.post.m.uniforms.focus.value=station?24:!home&&isDig&&far?3.6:cam.position.distanceTo(F.set(s.x,s.y+1,s.z))

@@ -24,6 +24,9 @@ Object.assign(document,{body,createElement:()=>new Element(),getElementById:id=>
  if(!elements.has(id))elements.set(id,new Element())
  return elements.get(id)
 }})
+const pad={connected:true,index:0,mapping:'standard',axes:[0,0,0,0],
+ buttons:Array.from({length:17},()=>({pressed:false,value:0}))}
+Object.defineProperty(globalThis,'navigator',{configurable:true,value:{getGamepads:()=>[pad]}})
 let raf=null
 class TestRenderer{
  constructor(config){this.shadowMap={};this.capabilities={isWebGL2:true};this.domElement=config.canvas}
@@ -62,6 +65,32 @@ try{
  const key=(code,t)=>window.dispatchEvent(Object.assign(new Event(t,{cancelable:true}),{code,repeat:false}))
  const tap=code=>{key(code,'keydown');key(code,'keyup');draw()}
  const hold=(code,n)=>{key(code,'keydown');draw(n);key(code,'keyup');draw()}
+ const stick=(x,y,n=1)=>{
+   pad.axes[2]=x;pad.axes[3]=y;draw(n)
+   pad.axes[2]=pad.axes[3]=0
+ }
+ const press=i=>{
+   pad.buttons[i]={pressed:true,value:1};draw()
+   pad.buttons[i]={pressed:false,value:0};draw()
+ }
+ const cameraYaw=()=>{
+   const m=g.view.camera.matrixWorld.elements
+   return Math.atan2(-m[8],m[10])
+ }
+ const rotationFrom=a=>Math.atan2(Math.sin(cameraYaw()-a),Math.cos(cameraYaw()-a))
+ const checkLook=()=>{
+   draw(4)
+   const eye=g.view.camera.position.clone(),start=cameraYaw(),heading=g.s.yaw
+   stick(.1,-.1,4)
+   assert(Math.abs(rotationFrom(start))<.002,'stick noise should not move camera')
+   stick(1,.7,18)
+   assert(rotationFrom(start)>.65,'right stick should turn camera right')
+   assert(g.view.camera.position.y>eye.y+.3,'down should pitch toward the ground')
+   assert.equal(g.s.yaw,heading,'looking must not steer')
+   draw(12);assert(rotationFrom(start)>.65,'brief hold after release')
+   draw(105);assert(Math.abs(rotationFrom(start))<.004,'chase should recenter')
+   stick(-1,0,12);assert(rotationFrom(start)<-.4)
+ }
  const contains=(id,t)=>assert.ok(elements.get(id).innerHTML.includes(t),id+' missing '+t)
  draw();assert.equal(g.mode,'home');contains('vehicleName','F-550')
  tap('KeyR');contains('vehicleName','全顺')
@@ -83,6 +112,22 @@ try{
  assert.equal(specs.size,39)
  console.log('PASS 39 gallery selections, family jump, guide, garage')
  const jump=i=>{tap('KeyY');assert.equal(g.panel,'scenes');g.dispatch('scene-'+i);draw(2);assert.equal(g.mode,'play')}
+ jump(0)
+ checkLook()
+ press(5);assert.equal(g.cam,1);assert.equal(g.view.lookYaw,0)
+ const farYaw=cameraYaw()
+ stick(1,0,24)
+ assert(Math.abs(rotationFrom(farYaw)-1.04)<.01,'far-view offset must not compound')
+ tap('Escape');const paused=cameraYaw()
+ stick(-1,-1,12);assert.equal(cameraYaw(),paused)
+ tap('Escape');press(10);assert.equal(g.view.lookYaw,0)
+ pad.axes[0]=.75;pad.buttons[7]={pressed:true,value:1}
+ const heading=g.s.yaw
+ stick(-1,0,24)
+ assert(g.s.speed>0&&g.s.yaw>heading&&g.view.lookYaw<-.9)
+ pad.axes[0]=0;pad.buttons[7]={pressed:false,value:0}
+ tap('KeyG')
+ console.log('PASS right stick: dead zone, yaw, pitch, recenter, view, pause, reset and independent steering')
  jump(4)
  assert.equal(g.s.work,true)
  tap('KeyV');assert.equal(g.cam,1)
@@ -93,7 +138,15 @@ try{
  console.log('PASS operator view. Bucket projection',projected.x.toFixed(2),projected.y.toFixed(2))
  for(let i=2;i<=4;i++){tap('KeyV');assert.equal(g.cam,i%4)}
  hold('KeyI',20);hold('KeyL',25);tap('KeyY');assert(!g.s.work)
- hold('KeyW',40);tap('KeyR');assert.equal(g.s.work,true);assert(!g.s.auto)
+ stick(.9,0,12);assert(g.view.lookYaw>.3)
+ press(5);assert.equal(g.cam,1)
+ const cabYaw=cameraYaw()
+ stick(-1,-.6,12)
+ assert(rotationFrom(cabYaw)<-.4)
+ assert(eye.getWorldPosition(eye.position.clone()).distanceTo(g.view.camera.position)<1e-5)
+ press(3);assert(g.s.work&&g.view.lookYaw===0)
+ stick(.6,.6,4);assert(g.s.rightX>0&&g.s.rightY<0&&g.view.lookYaw===0)
+ press(3);hold('KeyW',40);tap('KeyR');assert.equal(g.s.work,true);assert(!g.s.auto)
  tap('Space');draw(132);assert(g.mission.got)
  tap('Space');draw(132);assert.equal(g.mission.progress,1)
  tap('Escape');assert.equal(g.panel,'pause')
@@ -128,6 +181,11 @@ try{
  const ground=g.w.field,before=g.mission.soil.total()
  tap('KeyO')
  assert(g.view.aerial)
+ const scenicYaw=g.view.overlook.yaw
+ stick(1,.5,10)
+ assert(g.view.overlook.yaw>scenicYaw+.4)
+ assert(g.s.rightX===0&&g.s.rightY===0)
+ tap('Digit1')
  const lake=g.view.project(-10,-.32,-52)
  assert(Math.abs(lake.x)<.82&&Math.abs(lake.y)<.82&&lake.z<1)
  for(const id of [2,3,1]){
@@ -181,6 +239,9 @@ try{
  hold('KeyD',65);draw(18);tap('Space');draw(110)
  assert(g.s.load<.001)
  tap('Tab');assert.equal(g.s.type,'dozer');syncLight()
+ const tilt=g.s.tilt
+ stick(.9,.5,5);assert(g.s.tilt>tilt&&g.view.lookYaw===0)
+ stick(-.9,-.5,5)
  assert.equal(ground,g.w.field)
  hold('KeyW',90);draw(60);tap('KeyR')
  assert(Math.abs(g.mission.soil.total()-before)<1e-6)
@@ -207,6 +268,8 @@ try{
  assert.equal(new Set(g.mission.states.map(r=>r.spec.id)).size,6)
  const roster=g.mission.states,carID=g.car().id
  contains('job','海风环湾')
+ checkLook()
+ press(10);assert.equal(g.view.lookYaw,0)
  tap('Escape');assert.equal(g.panel,'pause')
  const countdown=g.mission.countdown
  draw(6);assert.equal(g.mission.countdown,countdown)
@@ -234,11 +297,20 @@ try{
  assert.equal(g.mission.flow.cars.length,22)
  contains('job','中山医院');contains('dispatch','街头接诊')
  const homePosition=[g.s.x,g.s.z]
+ checkLook()
+ assert(!g.view.orbit)
+ console.log('PASS right stick in race, Shanghai, excavator drive/cabin, work and blade controls')
  for(let i=1;i<=4;i++){
    tap('Digit'+i)
    const {spot,r}=g.view.orbit
    assert.equal(spot.n,i)
    contains('job',spot.name)
+   const {yaw,pitch}=g.view.orbit,eye=g.view.camera.position.clone(),direction=cameraYaw()
+   stick(.9,-.6,12)
+   assert(g.view.orbit.yaw>yaw&&g.view.orbit.pitch>pitch)
+   assert(rotationFrom(direction)>.1)
+   assert.equal(g.view.camera.position.distanceTo(eye),0)
+   assert.equal(g.view.orbit.r,r)
    assert.equal(g.view.camera.position.x,spot.x)
    assert.equal(g.view.camera.near,1.3)
    assert.equal(g.view.post.m.uniforms.clipStart.value,g.view.camera.near)
